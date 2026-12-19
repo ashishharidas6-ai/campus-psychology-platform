@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { FormField } from "@/components/FormField";
+import { ConfirmationDialog } from "@/components/ConfirmationDialog";
 import { slots, type Slot } from "@/data/sampleData";
 import { getSlots, requestBooking } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
@@ -25,6 +26,7 @@ export default function BookSlot() {
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [note, setNote] = useState("");
   const [booking, setBooking] = useState(false);
+  const [successModalOpen, setSuccessModalOpen] = useState(false);
 
   useEffect(() => {
     getSlots().then((data) => {
@@ -53,16 +55,13 @@ export default function BookSlot() {
         endTime: selectedSlot.endTime,
         note: note.trim() || undefined,
       });
-      toast.success("Session request submitted successfully");
+
       setSelectedSlot(null);
       setNote("");
-      // Mark slot as booked locally
-      setSlotsList((prev) =>
-        prev.map((s) => (s.id === selectedSlot.id ? { ...s, status: "booked" } : s))
-      );
+      setBooking(false);
+      setSuccessModalOpen(true);
     } catch {
-      toast.error("Failed to book session");
-    } finally {
+      toast.error("Failed to request booking");
       setBooking(false);
     }
   };
@@ -74,7 +73,7 @@ export default function BookSlot() {
           Book a Counseling Slot
         </h1>
         <p className="text-slate-600 text-sm mt-1">
-          Select an available time slot from the 3-day rolling schedule (IST timezone).
+          Select an available time slot from the 3-day rolling schedule (IST timezone). Multiple students can request the same slot; the counselor will review and assign.
         </p>
       </div>
 
@@ -92,7 +91,7 @@ export default function BookSlot() {
               className={cn(
                 "px-4 py-2.5 rounded-xl text-sm font-medium transition-colors border whitespace-nowrap",
                 isSelected
-                  ? "bg-teal-700 text-white border-teal-700"
+                  ? "bg-teal-700 text-white border-teal-700 shadow-sm"
                   : "bg-white text-[#1B2F3A] border-[#D4E4E1] hover:bg-[#EEF5F4]"
               )}
             >
@@ -108,7 +107,7 @@ export default function BookSlot() {
             Available Slots — {format(targetDate, "EEEE, d MMM")}
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Click an available slot to request an appointment
+            Click an available slot to request an appointment. Your request will be marked as pending.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -206,6 +205,20 @@ export default function BookSlot() {
           </CardContent>
         </Card>
       )}
+
+      {/* Success Popup Dialog */}
+      <ConfirmationDialog
+        open={successModalOpen}
+        onOpenChange={setSuccessModalOpen}
+        title="Request Submitted Successfully"
+        description="We will inform you when the slot is booked."
+        confirmLabel="View My Sessions"
+        cancelLabel="Book Another"
+        variant="default"
+        onConfirm={() => {
+          window.location.assign("/student/dashboard");
+        }}
+      />
     </div>
   );
 }
