@@ -62,28 +62,44 @@ export default {
           border: "hsl(var(--sidebar-border))",
           ring: "hsl(var(--sidebar-ring))",
         },
+        // Custom campus psychology colors
+        slate: {
+          900: "#1B2F3A",
+          800: "#2A4A57",
+          700: "#3E5E6D",
+        },
+        teal: {
+          primary: "#13807D",
+          bg: "#EEF5F4",
+          accent: "#7CC6B8",
+        },
+        amber: {
+          warning: "#E9A23B",
+        },
       },
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
+        card: "12px",
+        button: "8px",
+        chip: "20px",
+      },
+      fontFamily: {
+        heading: ['"Playfair Display"', "serif"],
+        body: ['"Inter"', "sans-serif"],
+      },
+      spacing: {
+        block: "24px",
       },
       keyframes: {
         "accordion-down": {
-          from: {
-            height: "0",
-          },
-          to: {
-            height: "var(--radix-accordion-content-height)",
-          },
+          from: { height: "0" },
+          to: { height: "var(--radix-accordion-content-height)" },
         },
         "accordion-up": {
-          from: {
-            height: "var(--radix-accordion-content-height)",
-          },
-          to: {
-            height: "0",
-          },
+          from: { height: "var(--radix-accordion-content-height)" },
+          to: { height: "0" },
         },
       },
       animation: {
