@@ -27,16 +27,43 @@ export default function AvailabilityManager() {
   const dateStr = format(targetDate, "yyyy-MM-dd");
 
   const toggleSlotStatus = (time: string) => {
-    setSlotsList((prev) =>
-      prev.map((s) => {
-        if (s.date === dateStr && s.startTime === time && s.counselorId === "user-2") {
-          const nextStatus = s.status === "available" ? "unavailable" : "available";
-          return { ...s, status: nextStatus as Slot["status"] };
+    setSlotsList((prev) => {
+      const existingIndex = prev.findIndex(
+        (s) => s.date === dateStr && s.startTime === time && s.counselorId === "user-2"
+      );
+
+      if (existingIndex >= 0) {
+        const current = prev[existingIndex];
+        if (current.status === "booked") {
+          toast.error("This slot is already booked by a student.");
+          return prev;
         }
-        return s;
-      })
-    );
-    toast.success("Availability updated");
+        const nextStatus = current.status === "available" ? "unavailable" : "available";
+        const updated = [...prev];
+        updated[existingIndex] = { ...current, status: nextStatus as Slot["status"] };
+        toast.success(nextStatus === "available" ? "Slot marked as available" : "Slot marked as unavailable");
+        return updated;
+      } else {
+        // Create new slot as available
+        const [hours, mins] = time.split(":").map(Number);
+        const totalMins = hours * 60 + mins + 45;
+        const endHours = Math.floor(totalMins / 60).toString().padStart(2, "0");
+        const endMins = (totalMins % 60).toString().padStart(2, "0");
+        const endTimeStr = `${endHours}:${endMins}`;
+
+        const newSlot: Slot = {
+          id: `slot-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+          counselorId: "user-2",
+          counselorName: "Dr. Sarah Johnson",
+          date: dateStr,
+          startTime: time,
+          endTime: endTimeStr,
+          status: "available",
+        };
+        toast.success("Slot marked as available");
+        return [...prev, newSlot];
+      }
+    });
   };
 
   const daySlots = slotsList.filter(
@@ -50,7 +77,7 @@ export default function AvailabilityManager() {
           Availability Manager
         </h1>
         <p className="text-slate-600 text-sm mt-1">
-          Manage your 3-day rolling schedule (IST timezone). Click a time slot to toggle availability.
+          Manage your 3-day rolling schedule (IST timezone). Click any time slot to instantly toggle between available and unavailable.
         </p>
       </div>
 
@@ -68,7 +95,7 @@ export default function AvailabilityManager() {
               className={cn(
                 "px-4 py-2.5 rounded-xl text-sm font-medium transition-colors border whitespace-nowrap",
                 isSelected
-                  ? "bg-teal-700 text-white border-teal-700"
+                  ? "bg-teal-700 text-white border-teal-700 shadow-sm"
                   : "bg-white text-[#1B2F3A] border-[#D4E4E1] hover:bg-[#EEF5F4]"
               )}
             >
@@ -84,14 +111,19 @@ export default function AvailabilityManager() {
             Rolling Schedule — {format(targetDate, "EEEE, d MMM")}
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Green slots are open for students. Gray slots are unavailable.
+            <span className="inline-block w-3 h-3 bg-teal-100 border border-teal-600 rounded mr-1.5 align-middle"></span>
+            Green slots are open for students.
+            <span className="inline-block w-3 h-3 bg-slate-100 border border-slate-200 rounded ml-4 mr-1.5 align-middle"></span>
+            Gray slots are unavailable.
+            <span className="inline-block w-3 h-3 bg-amber-100 border border-amber-300 rounded ml-4 mr-1.5 align-middle"></span>
+            Amber slots are booked.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
             {TIME_SLOTS.map((time) => {
               const slot = daySlots.find((s) => s.startTime === time);
-              const isAvailable = slot?.status === "available";
+              const status = slot ? slot.status : "unavailable";
 
               return (
                 <button
@@ -99,19 +131,23 @@ export default function AvailabilityManager() {
                   onClick={() => toggleSlotStatus(time)}
                   className={cn(
                     "flex flex-col items-center justify-center p-4 rounded-xl border transition-all text-center",
-                    isAvailable
-                      ? "bg-teal-50 border-teal-600 text-teal-900 shadow-sm"
-                      : "bg-slate-100 border-slate-200 text-slate-500"
+                    status === "available"
+                      ? "bg-teal-50 border-teal-600 text-teal-950 shadow-sm ring-2 ring-teal-600/20"
+                      : status === "booked"
+                      ? "bg-amber-50 border-amber-300 text-amber-900 cursor-not-allowed"
+                      : "bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100 hover:border-slate-300"
                   )}
                 >
-                  <Clock className="w-4 h-4 mb-1" />
+                  <Clock className={cn("w-4 h-4 mb-1", status === "available" ? "text-teal-700" : "text-slate-400")} />
                   <span className="text-sm font-semibold">{time} IST</span>
                   <span className="text-[11px] mt-1 font-medium inline-flex items-center gap-1">
-                    {isAvailable ? (
+                    {status === "available" ? (
                       <>
                         <Check className="w-3 h-3 text-teal-700" />
                         Available
                       </>
+                    ) : status === "booked" ? (
+                      "Booked"
                     ) : (
                       "Unavailable"
                     )}
@@ -123,8 +159,8 @@ export default function AvailabilityManager() {
 
           <div className="mt-6 pt-4 border-t border-[#D4E4E1] flex justify-end">
             <Button
-              onClick={() => toast.success("Availability schedule saved")}
-              className="bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
+              onClick={() => toast.success("Availability schedule saved successfully!")}
+              className="bg-teal-700 hover:bg-teal-800 text-white rounded-lg shadow-sm"
             >
               Save Schedule
             </Button>
