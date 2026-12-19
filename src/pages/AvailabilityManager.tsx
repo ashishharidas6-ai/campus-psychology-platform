@@ -1,160 +1,136 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Calendar, Plus, Trash2, Clock, User, Lock } from "lucide-react";
+import { format, addDays } from "date-fns";
+import { Clock, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { StatusChip } from "@/components/StatusChip";
-import { slots } from "@/data/sampleData";
-import { addDays, format } from "date-fns";
-import { ConfirmationDialog } from "@/components/ConfirmationDialog";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { slots, type Slot } from "@/data/sampleData";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
-const DAYS = 3;
+const DAYS = [
+  { label: "Today", offset: 0 },
+  { label: "Tomorrow", offset: 1 },
+  { label: "Day after", offset: 2 },
+];
+
+const TIME_SLOTS = [
+  "09:00", "09:30", "10:00", "10:30", "11:00", "11:30",
+  "14:00", "14:30", "15:00", "15:30", "16:00", "16:30",
+];
 
 export default function AvailabilityManager() {
-  const navigate = useNavigate();
-  const [cancelDialog, setCancelDialog] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [selectedDayIndex, setSelectedDayIndex] = useState(0);
+  const [slotsList, setSlotsList] = useState<Slot[]>(slots);
 
-  const baseDate = new Date();
-  const days = Array.from({ length: DAYS }, (_, i) =>
-    addDays(baseDate, i)
+  const selectedDay = DAYS[selectedDayIndex];
+  const targetDate = addDays(new Date(), selectedDay.offset);
+  const dateStr = format(targetDate, "yyyy-MM-dd");
+
+  const toggleSlotStatus = (time: string) => {
+    setSlotsList((prev) =>
+      prev.map((s) => {
+        if (s.date === dateStr && s.startTime === time && s.counselorId === "user-2") {
+          const nextStatus = s.status === "available" ? "unavailable" : "available";
+          return { ...s, status: nextStatus as Slot["status"] };
+        }
+        return s;
+      })
+    );
+    toast.success("Availability updated");
+  };
+
+  const daySlots = slotsList.filter(
+    (s) => s.date === dateStr && s.counselorId === "user-2"
   );
 
-  const daySlots = days.map((day) => {
-    const dateStr = format(day, "yyyy-MM-dd");
-    return {
-      date: day,
-      dateStr,
-      slots: slots.filter((s) => s.date === dateStr),
-    };
-  });
-
-  const handleAddSlot = (dateStr: string) => {
-    toast.success(`Slot added for ${dateStr}`);
-  };
-
-  const handleCancel = async (slotId: string) => {
-    setLoading(true);
-    try {
-      // Stub - in real app would call API
-      toast.success("Booking cancelled");
-      setCancelDialog(null);
-    } catch (error) {
-      toast.error("Failed to cancel booking");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-        <Button variant="outline" onClick={() => navigate("/counselor/dashboard")} size="sm">
-          ← Back to Dashboard
-        </Button>
-        <h1 className="text-lg font-semibold text-slate-900 font-heading">
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl md:text-3xl font-heading font-bold text-[#1B2F3A]">
           Availability Manager
         </h1>
-        <div className="w-10" />
+        <p className="text-slate-600 text-sm mt-1">
+          Manage your 3-day rolling schedule (IST timezone). Click a time slot to toggle availability.
+        </p>
       </div>
 
-      <main className="max-w-5xl mx-auto px-4 py-8 space-y-6">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="text-xl font-heading font-bold text-slate-900 mb-1">
-              Manage Your Availability
-            </h2>
-            <p className="text-slate-600 text-sm">
-              Add open slots or cancel existing bookings
-            </p>
-          </div>
-          <Button
-            onClick={() => handleAddSlot(format(addDays(new Date(), 1), "yyyy-MM-dd"))}
-            className="bg-teal-600 hover:bg-teal-700 text-white flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            Add Slot
-          </Button>
-        </div>
+      {/* Day Tabs */}
+      <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Select day">
+        {DAYS.map((day, index) => {
+          const date = addDays(new Date(), day.offset);
+          const isSelected = index === selectedDayIndex;
+          return (
+            <button
+              key={day.label}
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setSelectedDayIndex(index)}
+              className={cn(
+                "px-4 py-2.5 rounded-xl text-sm font-medium transition-colors border whitespace-nowrap",
+                isSelected
+                  ? "bg-teal-700 text-white border-teal-700"
+                  : "bg-white text-[#1B2F3A] border-[#D4E4E1] hover:bg-[#EEF5F4]"
+              )}
+            >
+              {day.label} ({format(date, "d MMM")})
+            </button>
+          );
+        })}
+      </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {daySlots.map((day) => (
-            <Card key={day.dateStr} className="h-full">
-              <CardHeader>
-                <CardTitle className="text-sm font-semibold text-slate-900">
-                  {day.date.toLocaleDateString("en-IN", {
-                    weekday: "short",
-                    day: "numeric",
-                    month: "short",
-                  })}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-0 p-3">
-                <div className="space-y-2">
-                  {day.slots.length > 0 ? (
-                    day.slots.map((slot) => {
-                      const isLocked = slot.status === "booked";
-                      return (
-                        <div
-                          key={slot.id}
-                          className={`
-                            flex items-center justify-between p-2 rounded-lg border
-                            ${isLocked
-                              ? "bg-amber-50 border-amber-100"
-                              : slot.status === "available"
-                              ? "bg-teal-50 border-teal-100"
-                              : "bg-slate-50 border-slate-100"
-                          }`}
-                        >
-                          <div className="flex-1">
-                            <p className="text-xs font-medium text-slate-900">
-                              {slot.startTime} - {slot.endTime}
-                            </p>
-                            <p className="text-[10px] text-slate-500">
-                              {slot.counselorName}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <StatusChip status={slot.status as any} />
-                            {isLocked && (
-                              <Button
-                                size="sm"
-                                variant="destructive"
-                                onClick={() => setCancelDialog(slot.id)}
-                                className="px-2 py-1 text-xs"
-                              >
-                                Cancel
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  ) : (
-                    <div className="text-center py-4">
-                      <p className="text-xs text-slate-400">No slots</p>
-                    </div>
+      <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+        <CardHeader>
+          <CardTitle className="text-lg font-heading text-[#1B2F3A]">
+            Rolling Schedule — {format(targetDate, "EEEE, d MMM")}
+          </CardTitle>
+          <CardDescription className="text-slate-600 text-sm">
+            Green slots are open for students. Gray slots are unavailable.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+            {TIME_SLOTS.map((time) => {
+              const slot = daySlots.find((s) => s.startTime === time);
+              const isAvailable = slot?.status === "available";
+
+              return (
+                <button
+                  key={time}
+                  onClick={() => toggleSlotStatus(time)}
+                  className={cn(
+                    "flex flex-col items-center justify-center p-4 rounded-xl border transition-all text-center",
+                    isAvailable
+                      ? "bg-teal-50 border-teal-600 text-teal-900 shadow-sm"
+                      : "bg-slate-100 border-slate-200 text-slate-500"
                   )}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      </main>
+                >
+                  <Clock className="w-4 h-4 mb-1" />
+                  <span className="text-sm font-semibold">{time} IST</span>
+                  <span className="text-[11px] mt-1 font-medium inline-flex items-center gap-1">
+                    {isAvailable ? (
+                      <>
+                        <Check className="w-3 h-3 text-teal-700" />
+                        Available
+                      </>
+                    ) : (
+                      "Unavailable"
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-      <ConfirmationDialog
-        open={cancelDialog !== null}
-        onOpenChange={(open) => {
-          if (!open) setCancelDialog(null);
-        }}
-        title="Cancel Booking"
-        description="Are you sure you want to cancel this booking? The student will be notified."
-        confirmLabel="Cancel Booking"
-        cancelLabel="Keep"
-        onConfirm={() => handleCancel(cancelDialog!)}
-        variant="destructive"
-      />
+          <div className="mt-6 pt-4 border-t border-[#D4E4E1] flex justify-end">
+            <Button
+              onClick={() => toast.success("Availability schedule saved")}
+              className="bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
+            >
+              Save Schedule
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

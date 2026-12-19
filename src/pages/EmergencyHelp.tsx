@@ -1,199 +1,108 @@
-import { Link, useNavigate } from "react-router-dom";
-import { Phone, AlertCircle, Mail, ShieldAlert, Clock, Bot } from "lucide-react";
+import { useState } from "react";
+import { Phone, ShieldAlert, HeartHandshake, CheckCircle2, ArrowLeft } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { emergencyContacts } from "@/data/sampleData";
-import { getEmergencyContacts } from "@/lib/api";
-import { useState, useEffect } from "react";
+import { toast } from "sonner";
 
 export default function EmergencyHelp() {
-  const [contacts, setContacts] = useState(emergencyContacts);
-  const [loading, setLoading] = useState(false);
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    setLoading(true);
-    getEmergencyContacts().then((data) => {
-      setContacts(data);
-      setLoading(false);
-    });
-  }, []);
-
-  const handleCall = (number: string) => {
-    window.location.href = `tel:${number}`;
-  };
-
-  const handleWhatsApp = (number: string) => {
-    const cleanNumber = number.replace(/\D/g, "");
-    window.open(`https://wa.me/${cleanNumber}`, "_blank");
-  };
+  const [acknowledged, setAcknowledged] = useState(false);
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-        <Button variant="outline" onClick={() => navigate("/")} size="sm">
-          ← Back
-        </Button>
-        <h1 className="text-lg font-semibold text-slate-900 font-heading">
-          Emergency Help
-        </h1>
-        <div className="w-10" />
-      </div>
+    <div className="min-h-screen bg-[#EEF5F4]/40 py-8 px-4 md:px-8">
+      <div className="max-w-3xl mx-auto space-y-6">
+        <div className="flex items-center justify-between">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 text-sm font-medium text-[#1B2F3A] hover:text-teal-700 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Home</span>
+          </Link>
+          <div className="flex items-center gap-2 text-rose-600 font-semibold text-xs bg-rose-50 px-3 py-1 rounded-full border border-rose-200">
+            <ShieldAlert className="w-4 h-4" />
+            <span>Urgent Crisis Support</span>
+          </div>
+        </div>
 
-      <main className="max-w-3xl mx-auto px-4 py-8">
-        {/* Campus Emergency */}
-        <Card className="mb-6">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Campus Emergency (24/7)
-            </CardTitle>
-            <div className="flex items-center gap-2 text-teal-600 font-medium">
-              <Phone className="w-4 h-4" />
-              <span>{contacts.campusEmergency}</span>
+        <div className="bg-rose-900 text-white p-6 md:p-8 rounded-3xl shadow-lg space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center text-white shrink-0">
+              <Phone className="w-6 h-6 animate-pulse" />
             </div>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <div className="flex items-center gap-4 pt-4">
-              <Button
-                onClick={() => handleCall(contacts.campusEmergency)}
-                className="w-full flex items-center justify-center gap-2"
-              >
-                <Phone className="w-4 h-4" />
-                Call Now
-              </Button>
-              <Button
-                onClick={() => handleWhatsApp(contacts.campusEmergency)}
-                variant="outline"
-                className="w-full flex items-center justify-center gap-2"
-              >
-                <span className="w-4 h-4">📱</span>
-                WhatsApp
-              </Button>
+            <div>
+              <h1 className="text-2xl font-heading font-bold">Emergency Crisis Helplines</h1>
+              <p className="text-rose-100 text-sm">
+                If you are in immediate physical danger or having thoughts of self-harm, please reach out to emergency services immediately.
+              </p>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
-        {/* On-Duty Counselor */}
-        <Card className="mb-6">
+        <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
           <CardHeader>
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              On-Duty Counselor
+            <CardTitle className="text-lg font-heading text-[#1B2F3A]">
+              Verified Helplines & Contacts
             </CardTitle>
-            <CardDescription className="text-xs text-slate-500">
-              Available now for urgent support
+            <CardDescription className="text-slate-600 text-sm">
+              Available 24/7 for Springfield College students and staff
             </CardDescription>
           </CardHeader>
-          <CardContent className="pt-0">
-            <div className="flex items-center gap-4 pt-4">
-              <div className="w-12 h-12 bg-teal-100 rounded-full flex items-center justify-center text-teal-600">
-                <AlertCircle className="w-5 h-5" />
-              </div>
-              <div className="flex-1">
-                <h3 className="font-semibold text-slate-900">
-                  {contacts.onDutyCounselor.name}
-                </h3>
-                <p className="text-sm text-slate-600">
-                  {contacts.onDutyCounselor.available
-                    ? "Available now"
-                    : "Not available"}
-                </p>
-                <p className="text-xs text-slate-500 mt-1">
-                  {contacts.onDutyCounselor.email}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  onClick={() => handleCall(contacts.onDutyCounselor.phone)}
-                  size="sm"
-                  className="flex items-center gap-2"
-                >
-                  <Phone className="w-3 h-3" />
-                  Call
-                </Button>
-                <Button
-                  onClick={() => handleWhatsApp(contacts.onDutyCounselor.phone)}
-                  size="sm"
-                  variant="outline"
-                  className="flex items-center gap-2"
-                >
-                  <span className="w-3 h-3">📱</span>
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* National Helplines */}
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              National Helplines
-            </CardTitle>
-            <CardDescription className="text-xs text-slate-500">
-              Some numbers marked VERIFY should be confirmed before relying on them
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <div className="space-y-3 pt-4">
-              {contacts.nationalHelplines.map((helpline) => (
-                <div
-                  key={helpline.name}
-                  className="flex items-center justify-between p-3 rounded-lg border bg-white"
-                >
-                  <div className="flex-1">
-                    <p className="text-sm font-medium text-slate-900">
-                      {helpline.name}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {helpline.note}
-                    </p>
-                  </div>
+          <CardContent className="space-y-4">
+            {emergencyContacts.map((contact) => (
+              <div
+                key={contact.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl border border-[#D4E4E1] bg-white shadow-sm"
+              >
+                <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <span
-                      className={cn(
-                        "text-xs font-medium px-2 py-0.5 rounded-full",
-                        helpline.verified
-                          ? "bg-green-100 text-green-700"
-                          : "bg-amber-100 text-amber-700"
-                      )}
-                    >
-                      {helpline.verified ? "VERIFIED" : "VERIFY"}
+                    <span className="font-semibold text-[#1B2F3A] text-base">{contact.name}</span>
+                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">
+                      {contact.available}
                     </span>
-                    <Button
-                      size="sm"
-                      onClick={() => handleCall(helpline.number)}
-                      className="px-3"
-                    >
-                      <Phone className="w-3 h-3" />
-                    </Button>
                   </div>
+                  <p className="text-xs text-slate-600">{contact.description}</p>
                 </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Non-Emergency Chat Notice */}
-        <Card className="bg-amber-50 border-amber-100">
-          <CardContent className="pt-0">
-            <div className="flex items-start gap-3 p-4">
-              <Bot className="w-5 h-5 text-amber-600 mt-0.5" />
-              <div>
-                <h3 className="font-semibold text-amber-800 text-sm">
-                  Non-Emergency Chat
-                </h3>
-                <p className="text-amber-700 text-xs mt-1">
-                  For non-urgent concerns, use the Messages feature after signing
-                  in. Counselors respond within 24 hours. This is not a crisis
-                  line.
-                </p>
+                <a
+                  href={`tel:${contact.phone}`}
+                  onClick={(e) => {
+                    if (!acknowledged) {
+                      e.preventDefault();
+                      toast.error("Please confirm you understand this is for urgent crisis support before calling.");
+                    }
+                  }}
+                  className="shrink-0"
+                >
+                  <Button
+                    className={`rounded-xl gap-2 font-semibold ${
+                      acknowledged
+                        ? "bg-rose-600 hover:bg-rose-700 text-white"
+                        : "bg-slate-200 text-slate-600 hover:bg-slate-300"
+                    }`}
+                  >
+                    <Phone className="w-4 h-4" />
+                    <span>{contact.phone}</span>
+                  </Button>
+                </a>
               </div>
+            ))}
+
+            <div className="pt-4 border-t border-[#D4E4E1] flex items-start gap-3 bg-amber-50/50 p-4 rounded-xl border border-amber-200">
+              <input
+                type="checkbox"
+                id="ack-checkbox"
+                checked={acknowledged}
+                onChange={(e) => setAcknowledged(e.target.checked)}
+                className="mt-1 w-4 h-4 rounded text-teal-700 focus:ring-teal-600"
+              />
+              <label htmlFor="ack-checkbox" className="text-xs text-slate-700 font-medium cursor-pointer">
+                I acknowledge that these helplines are intended for genuine urgent crises and mental health support.
+              </label>
             </div>
           </CardContent>
         </Card>
-      </main>
+      </div>
     </div>
   );
 }
-
-import { cn } from "@/lib/utils";

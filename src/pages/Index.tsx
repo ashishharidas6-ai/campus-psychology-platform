@@ -1,7 +1,5 @@
-import Landing from "./Landing";
+import Landing from "@/pages/Landing";
 
-const Index = () => {
+export default function Index() {
   return <Landing />;
-};
-
-export default Index;
+}

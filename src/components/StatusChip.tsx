@@ -1,33 +1,75 @@
 import { cn } from "@/lib/utils";
 
+type StatusType =
+  | "requested"
+  | "approved"
+  | "declined"
+  | "completed"
+  | "pending"
+  | "reviewed"
+  | "rejected"
+  | "available"
+  | "unavailable";
+
 interface StatusChipProps {
-  status: "requested" | "approved" | "declined" | "completed" | "cancelled" | "available" | "unavailable" | "pending" | "reviewed" | "rejected";
+  status: StatusType;
   className?: string;
 }
 
-const statusStyles: Record<string, string> = {
-  requested: "bg-teal-50 text-teal-700 border border-teal-200",
-  approved: "bg-green-50 text-green-700 border border-green-200",
-  declined: "bg-red-50 text-red-700 border border-red-200",
-  completed: "bg-blue-50 text-blue-700 border border-blue-200",
-  cancelled: "bg-gray-50 text-gray-700 border border-gray-200",
-  available: "bg-teal-50 text-teal-700 border border-teal-200",
-  unavailable: "bg-red-50 text-red-700 border border-red-200",
-  pending: "bg-amber-50 text-amber-700 border border-amber-200",
-  reviewed: "bg-green-50 text-green-700 border border-green-200",
-  rejected: "bg-red-50 text-red-700 border border-red-200",
+const statusConfig: Record<StatusType, { label: string; className: string }> = {
+  requested: {
+    label: "Requested",
+    className: "bg-amber-50 text-amber-800 border-amber-200",
+  },
+  approved: {
+    label: "Approved",
+    className: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  },
+  declined: {
+    label: "Declined",
+    className: "bg-rose-50 text-rose-800 border-rose-200",
+  },
+  completed: {
+    label: "Completed",
+    className: "bg-blue-50 text-blue-800 border-blue-200",
+  },
+  pending: {
+    label: "Pending Review",
+    className: "bg-amber-50 text-amber-800 border-amber-200",
+  },
+  reviewed: {
+    label: "Verified",
+    className: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  },
+  rejected: {
+    label: "Rejected",
+    className: "bg-rose-50 text-rose-800 border-rose-200",
+  },
+  available: {
+    label: "Available",
+    className: "bg-teal-50 text-teal-800 border-teal-200",
+  },
+  unavailable: {
+    label: "Unavailable",
+    className: "bg-slate-100 text-slate-600 border-slate-200",
+  },
 };
 
 export function StatusChip({ status, className }: StatusChipProps) {
+  const config = statusConfig[status] || {
+    label: status,
+    className: "bg-slate-100 text-slate-700 border-slate-200",
+  };
+
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
-        statusStyles[status] || statusStyles.requested,
+        "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border",
+        config.className,
         className
       )}
     >
-      {status.charAt(0).toUpperCase() + status.slice(1)}
+      {config.label}
     </span>
   );
 }

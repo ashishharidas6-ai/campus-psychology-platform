@@ -34,13 +34,17 @@ export function ConfirmationDialog({
 }: ConfirmationDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn("sm:max-w-md", className)}>
+      <DialogContent className={cn("sm:max-w-md bg-white rounded-xl", className)}>
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogTitle className="font-heading text-lg text-slate-900">{title}</DialogTitle>
+          <DialogDescription className="text-sm text-slate-600">{description}</DialogDescription>
         </DialogHeader>
-        <DialogFooter>
-          <Button onClick={() => onOpenChange(false)} variant="outline">
+        <DialogFooter className="mt-4 gap-2 sm:gap-0">
+          <Button
+            onClick={() => onOpenChange(false)}
+            variant="outline"
+            className="rounded-lg border-slate-200"
+          >
             {cancelLabel}
           </Button>
           <Button
@@ -49,6 +53,12 @@ export function ConfirmationDialog({
               onOpenChange(false);
             }}
             variant={variant}
+            className={cn(
+              "rounded-lg",
+              variant === "destructive"
+                ? "bg-rose-600 hover:bg-rose-700 text-white"
+                : "bg-teal-700 hover:bg-teal-800 text-white"
+            )}
           >
             {confirmLabel}
           </Button>

@@ -1,15 +1,22 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { User, Mail, LogOut, ShieldAlert, Settings as SettingsIcon } from "lucide-react";
+import { User, Shield, Bell, Moon, Sun, LogOut } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getCurrentUser, signOut, setRole, type UserRole } from "@/lib/auth";
-import { toast } from "@/components/ui/sonner";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { getCurrentUser, signOut } from "@/lib/auth";
+import { toast } from "sonner";
 
 export default function Settings() {
-  const navigate = useNavigate();
   const user = getCurrentUser();
-  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const navigate = useNavigate();
+  const [notifications, setNotifications] = useState(true);
+  const [darkMode, setDarkMode] = useState(false);
+
+  const handleSave = () => {
+    toast.success("Preferences updated successfully");
+  };
 
   const handleSignOut = () => {
     signOut();
@@ -17,140 +24,111 @@ export default function Settings() {
     navigate("/");
   };
 
-  const handleRoleChange = (role: UserRole) => {
-    setRole(role);
-    setRoleMenuOpen(false);
-    toast.success(`Role switched to ${role}`);
-  };
-
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-        <Button variant="outline" onClick={() => navigate("/")} size="sm">
-          ← Back to Landing
-        </Button>
-        <h1 className="text-lg font-semibold text-slate-900 font-heading">
-          Settings
+    <div className="space-y-6 max-w-3xl mx-auto">
+      <div>
+        <h1 className="text-2xl md:text-3xl font-heading font-bold text-[#1B2F3A]">
+          Settings & Preferences
         </h1>
-        <div className="w-10" />
+        <p className="text-slate-600 text-sm mt-1">
+          Manage your account profile and notification preferences.
+        </p>
       </div>
 
-      <main className="max-w-2xl mx-auto px-4 py-8 space-y-6">
-        {/* Profile Section */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Profile
-            </CardTitle>
-            <CardDescription className="text-xs text-slate-500">
-              Manage your account settings
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <div className="space-y-4">
-              <div className="flex items-center gap-3 p-3 rounded-lg border border-slate-200 bg-white">
-                <div className="w-10 h-10 bg-teal-100 rounded-lg flex items-center justify-center text-teal-600">
-                  <User className="w-5 h-5" />
-                </div>
-                <div className="flex-1">
-                  <p className="text-sm font-medium text-slate-900">{user.name}</p>
-                  <p className="text-xs text-slate-500">{user.role}</p>
-                </div>
+      {/* Profile Card */}
+      <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+        <CardHeader>
+          <CardTitle className="text-lg font-heading text-[#1B2F3A]">
+            User Profile
+          </CardTitle>
+          <CardDescription className="text-slate-600 text-sm">
+            Springfield College account details
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-[#EEF5F4] border border-[#D4E4E1]">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 font-bold text-lg shrink-0">
+                {user.name.charAt(0)}
               </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-500 uppercase">
-                  College Email
-                </label>
-                <p className="text-sm text-slate-900">{user.email}</p>
-                <p className="text-xs text-slate-400 italic">
-                  Read-only - cannot be changed
-                </p>
+              <div>
+                <p className="font-semibold text-[#1B2F3A] text-base">{user.name}</p>
+                <p className="text-xs text-slate-600">{user.email}</p>
+                <span className="inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-teal-700 text-white uppercase tracking-wider">
+                  {user.role}
+                </span>
               </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-500 uppercase">
-                  College
-                </label>
-                <p className="text-sm text-slate-900">{user.college}</p>
-              </div>
-
-              {user.studentId && (
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-500 uppercase">
-                    Student ID
-                  </label>
-                  <p className="text-sm text-slate-900">{user.studentId}</p>
-                </div>
-              )}
-
-              {user.employeeId && (
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-500 uppercase">
-                    Employee ID
-                  </label>
-                  <p className="text-sm text-slate-900">{user.employeeId}</p>
-                </div>
-              )}
             </div>
-          </CardContent>
-        </Card>
-
-        {/* Role Toggle (Demo) */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Role (Demo Mode)
-            </CardTitle>
-            <CardDescription className="text-xs text-slate-500">
-              Switch between roles to view different dashboards
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <div className="space-y-3">
-              {["student", "counselor", "admin"].map((role) => (
-                <button
-                  key={role}
-                  onClick={() => handleRoleChange(role as UserRole)}
-                  className={`
-                    flex items-center justify-between w-full px-4 py-3 rounded-lg border transition-colors
-                    ${user.role === role
-                      ? "bg-teal-50 border-teal-200 text-teal-700"
-                      : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    {role === "student" && <User className="w-4 h-4" />}
-                    {role === "counselor" && <ShieldAlert className="w-4 h-4" />}
-                    {role === "admin" && <SettingsIcon className="w-4 h-4" />}
-                    <span className="font-medium">
-                      {role.charAt(0).toUpperCase() + role.slice(1)}
-                    </span>
-                  </div>
-                  {user.role === role && (
-                    <span className="text-xs bg-teal-100 text-teal-700 px-2 py-0.5 rounded-full">
-                      Active
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Sign Out */}
-        <Card>
-          <CardContent className="pt-0 p-6">
             <Button
+              variant="outline"
               onClick={handleSignOut}
-              className="w-full flex items-center justify-center gap-2 text-red-600 hover:bg-red-50"
+              className="border-rose-200 text-rose-700 hover:bg-rose-50 rounded-xl"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4 h-4 mr-2" />
               Sign Out
             </Button>
-          </CardContent>
-        </Card>
-      </main>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Preferences */}
+      <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+        <CardHeader>
+          <CardTitle className="text-lg font-heading text-[#1B2F3A]">
+            Preferences
+          </CardTitle>
+          <CardDescription className="text-slate-600 text-sm">
+            Configure notifications and display options
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Bell className="w-5 h-5 text-teal-700" />
+              <div>
+                <Label htmlFor="notifications" className="font-medium text-[#1B2F3A] text-sm">
+                  Session Reminders & Notifications
+                </Label>
+                <p className="text-xs text-slate-600">Receive alerts for upcoming counseling slots</p>
+              </div>
+            </div>
+            <Switch
+              id="notifications"
+              checked={notifications}
+              onCheckedChange={setNotifications}
+            />
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              {darkMode ? <Moon className="w-5 h-5 text-teal-700" /> : <Sun className="w-5 h-5 text-teal-700" />}
+              <div>
+                <Label htmlFor="dark-mode" className="font-medium text-[#1B2F3A] text-sm">
+                  High Contrast / Dark Mode (Demo)
+                </Label>
+                <p className="text-xs text-slate-600">Toggle website color theme</p>
+              </div>
+            </div>
+            <Switch
+              id="dark-mode"
+              checked={darkMode}
+              onCheckedChange={(checked) => {
+                setDarkMode(checked);
+                toast.info("Theme preference updated");
+              }}
+            />
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <Button
+              onClick={handleSave}
+              className="bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
+            >
+              Save Preferences
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

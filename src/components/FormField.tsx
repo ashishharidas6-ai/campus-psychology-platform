@@ -1,6 +1,5 @@
-import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 interface FormFieldProps {
   label: string;
@@ -15,22 +14,17 @@ export function FormField({
   label,
   id,
   error,
-  required = false,
+  required,
   children,
   className,
 }: FormFieldProps) {
   return (
-    <div className={cn("space-y-1 mb-4", className)}>
-      <Label htmlFor={id} className="text-sm font-medium text-slate-700">
-        {label}
-        {required && <span className="text-amber-500 ml-1" aria-label="required">*</span>}
+    <div className={cn("space-y-1.5", className)}>
+      <Label htmlFor={id} className="text-sm font-semibold text-[#1B2F3A]">
+        {label} {required && <span className="text-rose-600">*</span>}
       </Label>
-      <div className="relative">{children}</div>
-      {error && (
-        <p className="text-sm text-amber-600" role="alert">
-          {error}
-        </p>
-      )}
+      {children}
+      {error && <p className="text-xs text-rose-600 mt-1">{error}</p>}
     </div>
   );
 }

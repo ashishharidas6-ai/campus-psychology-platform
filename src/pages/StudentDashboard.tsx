@@ -1,191 +1,161 @@
-import { Link, useNavigate } from "react-router-dom";
-import { Calendar, Clock, Phone, AlertCircle } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
+import { Calendar, MessageCircle, BookOpen, Clock, User, Plus, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusChip } from "@/components/StatusChip";
-import { bookings, slots } from "@/data/sampleData";
-import { requestBooking } from "@/lib/api";
-import { toast } from "@/components/ui/sonner";
-import { useState } from "react";
+import { EmptyState } from "@/components/EmptyState";
+import { bookings, resources, type Booking } from "@/data/sampleData";
+import { getBookings } from "@/lib/api";
+import { getCurrentUser } from "@/lib/auth";
 
 export default function StudentDashboard() {
-  const navigate = useNavigate();
-  const [loading, setLoading] = useState(false);
+  const user = getCurrentUser();
+  const [studentBookings, setStudentBookings] = useState<Booking[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const upcomingBooking = bookings.find(
+  useEffect(() => {
+    getBookings().then((data) => {
+      setStudentBookings(data.filter((b) => b.studentId === user.id || b.studentId === "user-1"));
+      setLoading(false);
+    });
+  }, [user.id]);
+
+  const upcomingSessions = studentBookings.filter(
     (b) => b.status === "approved" || b.status === "requested"
   );
-  const recentBookings = bookings.slice(0, 5);
-
-  const handleRequestSlot = async () => {
-    setLoading(true);
-    try {
-      await requestBooking("slot-1", "I would like to book a session");
-      toast.success("Slot request submitted");
-      navigate("/student/book");
-    } catch (error) {
-      toast.error("Failed to request slot");
-    } finally {
-      setLoading(false);
-    }
-  };
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-        <h1 className="text-lg font-semibold text-slate-900 font-heading">
-          Student Dashboard
-        </h1>
-        <div className="w-10" />
+    <div className="space-y-6">
+      {/* Welcome Banner */}
+      <div className="bg-gradient-to-r from-teal-800 to-[#1B2F3A] text-white p-6 md:p-8 rounded-3xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div className="space-y-2">
+          <h1 className="text-2xl md:text-3xl font-heading font-bold">
+            Welcome back, {user.name}
+          </h1>
+          <p className="text-teal-100 text-sm max-w-xl">
+            Your mental health matters. Book a session with a licensed campus psychologist or explore our confidential wellness library.
+          </p>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <Link to="/student/book">
+            <Button className="bg-white text-teal-900 hover:bg-teal-50 rounded-xl font-semibold gap-2 shadow-sm">
+              <Plus className="w-4 h-4" />
+              <span>Book New Slot</span>
+            </Button>
+          </Link>
+        </div>
       </div>
 
-      <main className="max-w-4xl mx-auto px-4 py-8 space-y-6">
-        {/* Welcome */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-heading font-bold text-slate-900 mb-1">
-              Welcome back, Arjun
-            </h2>
-            <p className="text-slate-600">
-              Here's what's coming up in your counseling journey
-            </p>
-          </div>
-          <Button
-            onClick={handleRequestSlot}
-            disabled={loading}
-            className="bg-teal-600 hover:bg-teal-700 text-white"
-          >
-            {loading ? "Requesting..." : "Request a Slot"}
-          </Button>
-        </div>
-
-        {/* Upcoming Session Card */}
-        {upcomingBooking && (
-          <Card className="border-teal-200 bg-teal-50/50">
-            <CardHeader>
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Upcoming Session
+      {/* Grid Overview */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <Card className="rounded-2xl border-[#D4E4E1] shadow-sm md:col-span-2">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <div>
+              <CardTitle className="text-lg font-heading text-[#1B2F3A]">
+                Upcoming & Requested Sessions
               </CardTitle>
-              <CardDescription className="text-xs text-slate-500">
-                Next scheduled appointment
+              <CardDescription className="text-slate-600 text-sm">
+                Your scheduled counseling appointments in IST
               </CardDescription>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <div className="flex items-center justify-between py-4">
-                <div>
-                  <p className="text-sm font-medium text-slate-900">
-                    {upcomingBooking.counselorName}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    {upcomingBooking.date} • {upcomingBooking.startTime} - {upcomingBooking.endTime}
-                  </p>
-                </div>
-                <StatusChip status={upcomingBooking.status as any} />
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Quick Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Card>
-            <CardContent className="pt-6">
-              <p className="text-xs text-slate-500 uppercase font-semibold tracking-wider">
-                Total Sessions
-              </p>
-              <p className="text-2xl font-heading font-bold text-slate-900 mt-1">
-                {bookings.length}
-              </p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <p className="text-xs text-slate-500 uppercase font-semibold tracking-wider">
-                Completed
-              </p>
-              <p className="text-2xl font-heading font-bold text-slate-900 mt-1">
-                {bookings.filter((b) => b.status === "completed").length}
-              </p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <p className="text-xs text-slate-500 uppercase font-semibold tracking-wider">
-                Pending
-              </p>
-              <p className="text-2xl font-heading font-bold text-slate-900 mt-1">
-                {bookings.filter((b) => b.status === "requested").length}
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Recent Bookings */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Recent Bookings
-            </CardTitle>
+            </div>
+            <Link to="/student/book">
+              <Button variant="ghost" size="sm" className="text-teal-700 hover:text-teal-800 font-medium">
+                Book More &rarr;
+              </Button>
+            </Link>
           </CardHeader>
-          <CardContent className="pt-0">
-            {recentBookings.length > 0 ? (
-              <div className="divide-y divide-slate-100">
-                {recentBookings.map((booking) => (
-                  <div key={booking.id} className="flex items-center justify-between p-4">
-                    <div className="flex-1">
-                      <p className="text-sm font-medium text-slate-900">
-                        {booking.counselorName}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {booking.date} • {booking.startTime}
-                      </p>
+          <CardContent>
+            {loading ? (
+              <p className="text-sm text-slate-500">Loading sessions...</p>
+            ) : upcomingSessions.length > 0 ? (
+              <div className="space-y-4">
+                {upcomingSessions.map((session) => (
+                  <div
+                    key={session.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl border border-[#D4E4E1] bg-[#EEF5F4]/40"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <User className="w-4 h-4 text-teal-700" />
+                        <span className="font-semibold text-[#1B2F3A]">{session.counselorName}</span>
+                        <StatusChip status={session.status} />
+                      </div>
+                      <div className="flex items-center gap-4 text-xs text-slate-600">
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5 text-teal-700" />
+                          {session.date}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5 text-teal-700" />
+                          {session.startTime} – {session.endTime} IST
+                        </span>
+                      </div>
+                      {session.note && (
+                        <p className="text-xs text-slate-600 italic mt-1">"{session.note}"</p>
+                      )}
                     </div>
-                    <StatusChip status={booking.status as any} />
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Link to="/student/messages">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="border-[#D4E4E1] text-[#1B2F3A] rounded-xl text-xs"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 mr-1 text-teal-700" />
+                          Message
+                        </Button>
+                      </Link>
+                    </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <div className="p-8 text-center">
-                <p className="text-slate-500 text-sm">No recent bookings</p>
-              </div>
+              <EmptyState
+                icon={Calendar}
+                title="No upcoming sessions"
+                description="You have no active or requested counseling sessions."
+                actionLabel="Book a Slot"
+                onAction={() => window.location.assign("/student/book")}
+              />
             )}
           </CardContent>
         </Card>
 
-        {/* Available Slots */}
-        <Card>
+        {/* Quick Resources Spotlight */}
+        <Card className="rounded-2xl border-[#D4E4E1] shadow-sm flex flex-col justify-between">
           <CardHeader>
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Available Slots Today
+            <CardTitle className="text-lg font-heading text-[#1B2F3A]">
+              Featured Wellness Guide
             </CardTitle>
+            <CardDescription className="text-slate-600 text-sm">
+              Clinically reviewed self-care advice
+            </CardDescription>
           </CardHeader>
-          <CardContent className="pt-0">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 p-4">
-              {slots
-                .filter((s) => s.status === "available")
-                .slice(0, 6)
-                .map((slot) => (
-                  <div
-                    key={slot.id}
-                    className="p-3 border rounded-xl bg-white text-center"
-                  >
-                    <p className="text-xs text-slate-500 uppercase font-semibold">
-                      {slot.date}
-                    </p>
-                    <p className="text-sm font-medium text-slate-900 mt-1">
-                      {slot.startTime} - {slot.endTime}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1">
-                      {slot.counselorName}
-                    </p>
-                  </div>
-                ))}
+          <CardContent className="space-y-4">
+            <div className="p-4 rounded-xl bg-[#EEF5F4] border border-[#D4E4E1] space-y-2">
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white text-teal-800 border border-teal-200">
+                {resources[0].category}
+              </span>
+              <p className="font-heading font-semibold text-[#1B2F3A] text-base">
+                {resources[0].title}
+              </p>
+              <p className="text-xs text-slate-600 line-clamp-2">
+                {resources[0].summary}
+              </p>
             </div>
+            <Link to={`/student/resources/${resources[0].id}`}>
+              <Button
+                variant="outline"
+                className="w-full border-[#D4E4E1] text-[#1B2F3A] hover:bg-[#EEF5F4] rounded-xl gap-2 font-medium"
+              >
+                <span>Read Guide</span>
+                <ArrowRight className="w-4 h-4" />
+              </Button>
+            </Link>
           </CardContent>
         </Card>
-      </main>
+      </div>
     </div>
   );
 }
-
-import { cn } from "@/lib/utils";

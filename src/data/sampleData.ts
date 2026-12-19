@@ -1,23 +1,4 @@
-import { format, addDays, subDays, subHours, parseISO } from "date-fns";
-
-// IST timezone offset: Asia/Kolkata is UTC+5:30
-// We'll use date-fns with IST by adding 5h30m to UTC times
-const IST_OFFSET_MINUTES = 5 * 60 + 30;
-
-export function toIST(date: Date | string): Date {
-  const d = typeof date === "string" ? parseISO(date) : new Date(date);
-  // Convert to IST by adding offset
-  return new Date(d.getTime() + IST_OFFSET_MINUTES * 60 * 1000);
-}
-
-export function formatIST(date: Date | string, fmt: string): string {
-  const d = toIST(date);
-  return format(d, fmt);
-}
-
-// ============================================================
-// Types
-// ============================================================
+import { format, subDays } from "date-fns";
 
 export type UserRole = "student" | "counselor" | "admin";
 
@@ -26,21 +7,8 @@ export interface User {
   name: string;
   email: string;
   role: UserRole;
-  college: string;
-  studentId?: string;
-  employeeId?: string;
+  department?: string;
   avatar?: string;
-}
-
-export interface Slot {
-  id: string;
-  date: string; // YYYY-MM-DD
-  startTime: string; // HH:mm
-  endTime: string; // HH:mm
-  counselorId: string;
-  counselorName: string;
-  status: "available" | "requested" | "booked" | "unavailable";
-  bookedBy?: string;
 }
 
 export interface Booking {
@@ -52,17 +20,25 @@ export interface Booking {
   date: string;
   startTime: string;
   endTime: string;
-  status: "requested" | "approved" | "declined" | "completed" | "cancelled";
+  status: "requested" | "approved" | "declined" | "completed";
   note?: string;
-  createdAt: string;
 }
 
-export interface Message {
+export interface Slot {
   id: string;
-  conversationId: string;
+  counselorId: string;
+  counselorName: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  status: "available" | "unavailable" | "booked";
+}
+
+export interface MessageItem {
+  id: string;
   senderId: string;
   senderName: string;
-  senderRole: UserRole;
+  recipientId: string;
   text: string;
   timestamp: string;
   read: boolean;
@@ -71,48 +47,36 @@ export interface Message {
 export interface Resource {
   id: string;
   title: string;
-  description: string;
-  category: string;
-  fileType: "pdf" | "link" | "video";
-  fileUrl?: string;
-  lastReviewed: string;
+  category: "Anxiety & Stress" | "Sleep Hygiene" | "Academic Pressure" | "Mindfulness";
+  summary: string;
+  content: string;
   isPublished: boolean;
+  lastReviewed: string;
   downloads: number;
+  fileUrl?: string;
 }
 
-export interface Document {
+export interface DocumentItem {
   id: string;
-  studentId: string;
   studentName: string;
   fileName: string;
-  fileSize: number;
-  fileType: string;
   uploadedAt: string;
   status: "pending" | "reviewed" | "rejected";
-  extractedFields?: Record<string, string>;
+  extractedFields?: {
+    diagnosis?: string;
+    recommendedRestDays?: string;
+    doctorName?: string;
+    issueDate?: string;
+  };
 }
 
-export interface OnDutyRoster {
+export interface EmergencyContact {
   id: string;
-  date: string;
-  counselorId: string;
-  counselorName: string;
+  name: string;
   phone: string;
-  email: string;
+  description: string;
+  available: string;
 }
-
-// ============================================================
-// Sample Users
-// ============================================================
-
-export const currentUser: User = {
-  id: "user-1",
-  name: "Arjun Mehta",
-  email: "arjun.mehta@college.edu",
-  role: "student",
-  college: "Springfield College",
-  studentId: "SC2023001",
-};
 
 export const users: User[] = [
   {
@@ -120,397 +84,204 @@ export const users: User[] = [
     name: "Arjun Mehta",
     email: "arjun.mehta@college.edu",
     role: "student",
-    college: "Springfield College",
-    studentId: "SC2023001",
+    department: "Computer Science",
   },
   {
     id: "user-2",
     name: "Dr. Sarah Johnson",
     email: "sarah.johnson@college.edu",
     role: "counselor",
-    college: "Springfield College",
-    employeeId: "EMP-001",
+    department: "Lead Clinical Psychologist",
   },
   {
     id: "user-3",
-    name: "Dr. Rajesh Patel",
-    email: "rajesh.patel@college.edu",
+    name: "Dr. Michael Chen",
+    email: "michael.chen@college.edu",
     role: "counselor",
-    college: "Springfield College",
-    employeeId: "EMP-002",
+    department: "Senior Counselor",
   },
   {
     id: "user-4",
-    name: "Admin User",
-    email: "admin@college.edu",
+    name: "Admin Office",
+    email: "admin.wellness@college.edu",
     role: "admin",
-    college: "Springfield College",
+    department: "Campus Health Administration",
   },
 ];
 
-// ============================================================
-// Sample Slots (for booking)
-// ============================================================
+export const currentUser: User = users[0];
 
 const today = new Date();
-const tomorrow = addDays(today, 1);
-const dayAfter = addDays(today, 2);
+const todayStr = format(today, "yyyy-MM-dd");
+const tomorrowStr = format(subDays(today, -1), "yyyy-MM-dd");
+const dayAfterStr = format(subDays(today, -2), "yyyy-MM-dd");
 
 export const slots: Slot[] = [
-  // Today - available
-  {
-    id: "slot-1",
-    date: format(today, "yyyy-MM-dd"),
-    startTime: "09:00",
-    endTime: "09:30",
-    counselorId: "user-2",
-    counselorName: "Dr. Sarah Johnson",
-    status: "available",
-  },
-  {
-    id: "slot-2",
-    date: format(today, "yyyy-MM-dd"),
-    startTime: "09:30",
-    endTime: "10:00",
-    counselorId: "user-2",
-    counselorName: "Dr. Sarah Johnson",
-    status: "available",
-  },
-  {
-    id: "slot-3",
-    date: format(today, "yyyy-MM-dd"),
-    startTime: "10:00",
-    endTime: "10:30",
-    counselorId: "user-2",
-    counselorName: "Dr. Sarah Johnson",
-    status: "requested",
-    bookedBy: "user-1",
-  },
-  {
-    id: "slot-4",
-    date: format(today, "yyyy-MM-dd"),
-    startTime: "10:30",
-    endTime: "11:00",
-    counselorId: "user-2",
-    counselorName: "Dr. Sarah Johnson",
-    status: "unavailable",
-  },
-  {
-    id: "slot-5",
-    date: format(today, "yyyy-MM-dd"),
-    startTime: "11:00",
-    endTime: "11:30",
-    counselorId: "user-2",
-    counselorName: "Dr. Sarah Johnson",
-    status: "available",
-  },
-  {
-    id: "slot-6",
-    date: format(today, "yyyy-MM-dd"),
-    startTime: "14:00",
-    endTime: "14:30",
-    counselorId: "user-3",
-    counselorName: "Dr. Rajesh Patel",
-    status: "available",
-  },
-  {
-    id: "slot-7",
-    date: format(today, "yyyy-MM-dd"),
-    startTime: "14:30",
-    endTime: "15:00",
-    counselorId: "user-3",
-    counselorName: "Dr. Rajesh Patel",
-    status: "booked",
-    bookedBy: "user-1",
-  },
-  // Tomorrow
-  {
-    id: "slot-8",
-    date: format(tomorrow, "yyyy-MM-dd"),
-    startTime: "09:00",
-    endTime: "09:30",
-    counselorId: "user-2",
-    counselorName: "Dr. Sarah Johnson",
-    status: "available",
-  },
-  {
-    id: "slot-9",
-    date: format(tomorrow, "yyyy-MM-dd"),
-    startTime: "10:00",
-    endTime: "10:30",
-    counselorId: "user-2",
-    counselorName: "Dr. Sarah Johnson",
-    status: "available",
-  },
-  {
-    id: "slot-10",
-    date: format(tomorrow, "yyyy-MM-dd"),
-    startTime: "11:00",
-    endTime: "11:30",
-    counselorId: "user-3",
-    counselorName: "Dr. Rajesh Patel",
-    status: "available",
-  },
-  // Day after
-  {
-    id: "slot-11",
-    date: format(dayAfter, "yyyy-MM-dd"),
-    startTime: "09:00",
-    endTime: "09:30",
-    counselorId: "user-2",
-    counselorName: "Dr. Sarah Johnson",
-    status: "available",
-  },
-  {
-    id: "slot-12",
-    date: format(dayAfter, "yyyy-MM-dd"),
-    startTime: "10:00",
-    endTime: "10:30",
-    counselorId: "user-3",
-    counselorName: "Dr. Rajesh Patel",
-    status: "available",
-  },
-];
+  { id: "s-1", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: todayStr, startTime: "10:00", endTime: "10:45", status: "available" },
+  { id: "s-2", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: todayStr, startTime: "11:00", endTime: "11:45", status: "booked" },
+  { id: "s-3", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: todayStr, startTime: "14:00", endTime: "14:45", status: "available" },
+  { id: "s-4", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: todayStr, startTime: "15:00", endTime: "15:45", status: "available" },
 
-// ============================================================
-// Sample Bookings
-// ============================================================
+  { id: "s-5", counselorId: "user-3", counselorName: "Dr. Michael Chen", date: tomorrowStr, startTime: "09:30", endTime: "10:15", status: "available" },
+  { id: "s-6", counselorId: "user-3", counselorName: "Dr. Michael Chen", date: tomorrowStr, startTime: "10:30", endTime: "11:15", status: "available" },
+  { id: "s-7", counselorId: "user-3", counselorName: "Dr. Michael Chen", date: tomorrowStr, startTime: "14:00", endTime: "14:45", status: "booked" },
+
+  { id: "s-8", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: dayAfterStr, startTime: "10:00", endTime: "10:45", status: "available" },
+  { id: "s-9", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: dayAfterStr, startTime: "11:30", endTime: "12:15", status: "available" },
+];
 
 export const bookings: Booking[] = [
   {
-    id: "booking-1",
+    id: "b-1",
     studentId: "user-1",
     studentName: "Arjun Mehta",
     counselorId: "user-2",
     counselorName: "Dr. Sarah Johnson",
-    date: format(addDays(today, 3), "yyyy-MM-dd"),
-    startTime: "10:00",
-    endTime: "10:30",
+    date: todayStr,
+    startTime: "11:00",
+    endTime: "11:45",
     status: "approved",
-    note: "Feeling anxious about upcoming exams",
-    createdAt: format(subDays(today, 2), "yyyy-MM-dd HH:mm"),
+    note: "Initial consultation regarding exam stress.",
   },
   {
-    id: "booking-2",
+    id: "b-2",
     studentId: "user-1",
     studentName: "Arjun Mehta",
     counselorId: "user-3",
-    counselorName: "Dr. Rajesh Patel",
-    date: format(addDays(today, 5), "yyyy-MM-dd"),
+    counselorName: "Dr. Michael Chen",
+    date: tomorrowStr,
     startTime: "14:00",
-    endTime: "14:30",
+    endTime: "14:45",
     status: "requested",
-    createdAt: format(subDays(today, 1), "yyyy-MM-dd HH:mm"),
-  },
-  {
-    id: "booking-3",
-    studentId: "user-1",
-    studentName: "Arjun Mehta",
-    counselorId: "user-2",
-    counselorName: "Dr. Sarah Johnson",
-    date: format(subDays(today, 7), "yyyy-MM-dd"),
-    startTime: "11:00",
-    endTime: "11:30",
-    status: "completed",
-    note: "Discussed stress management techniques",
-    createdAt: format(subDays(today, 10), "yyyy-MM-dd HH:mm"),
+    note: "Follow-up on sleep schedule.",
   },
 ];
 
-// ============================================================
-// Sample Messages
-// ============================================================
-
-export const messages: Message[] = [
+export const messages: MessageItem[] = [
   {
-    id: "msg-1",
-    conversationId: "conv-1",
+    id: "m-1",
     senderId: "user-2",
     senderName: "Dr. Sarah Johnson",
-    senderRole: "counselor",
+    recipientId: "user-1",
     text: "Hello Arjun, I received your booking request. Let's schedule a time that works for you.",
-    timestamp: format(subHours(subDays(today, 1), 2), "yyyy-MM-dd'T'HH:mm:ss"),
+    timestamp: format(subDays(today, 1), "yyyy-MM-dd HH:mm"),
     read: true,
   },
   {
-    id: "msg-2",
-    conversationId: "conv-1",
+    id: "m-2",
     senderId: "user-1",
     senderName: "Arjun Mehta",
-    senderRole: "student",
+    recipientId: "user-2",
     text: "Thank you Dr. Johnson. I'm available tomorrow afternoon or Friday morning.",
-    timestamp: format(subHours(subDays(today, 1), 1), "yyyy-MM-dd'T'HH:mm:ss"),
+    timestamp: format(subDays(today, 1), "yyyy-MM-dd HH:mm"),
     read: true,
   },
   {
-    id: "msg-3",
-    conversationId: "conv-1",
+    id: "m-3",
     senderId: "user-2",
     senderName: "Dr. Sarah Johnson",
-    senderRole: "counselor",
+    recipientId: "user-1",
     text: "Great, I have a slot tomorrow at 2:00 PM. Shall I book it for you?",
-    timestamp: format(subHours(subDays(today, 1), 0), "yyyy-MM-dd'T'HH:mm:ss"),
+    timestamp: format(subDays(today, 0), "yyyy-MM-dd HH:mm"),
     read: false,
   },
 ];
 
-// ============================================================
-// Sample Resources
-// ============================================================
-
 export const resources: Resource[] = [
   {
     id: "res-1",
-    title: "Managing Exam Anxiety",
-    description: "Practical techniques to stay calm and focused during exam season.",
-    category: "Wellness",
-    fileType: "pdf",
-    fileUrl: "/resources/exam-anxiety.pdf",
-    lastReviewed: "2024-11-15",
+    title: "Managing Exam Anxiety & Panic",
+    category: "Anxiety & Stress",
+    summary: "Practical grounding techniques and breathing exercises for high-pressure academic assessments.",
+    content: "Exam anxiety is common among college students. When experiencing acute anxiety, use the 5-4-3-2-1 grounding method: identify 5 things you can see, 4 things you can touch, 3 things you can hear, 2 things you can smell, and 1 thing you can taste. Maintain steady diaphragmatic breathing with 4 seconds in, 4 seconds hold, and 4 seconds out.",
     isPublished: true,
-    downloads: 124,
+    lastReviewed: "2026-01-15",
+    downloads: 342,
+    fileUrl: "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
   },
   {
     id: "res-2",
-    title: "Sleep Hygiene for Students",
-    description: "Tips for better sleep and rest to support mental health.",
-    category: "Wellness",
-    fileType: "pdf",
-    fileUrl: "/resources/sleep-hygiene.pdf",
-    lastReviewed: "2024-10-20",
+    title: "Sleep Hygiene for Better Academic Focus",
+    category: "Sleep Hygiene",
+    summary: "Evidence-based routines to improve REM sleep and cognitive performance during semesters.",
+    content: "Quality sleep is vital for memory consolidation. Avoid blue-light emitting screens 60 minutes before bed, keep your bedroom temperature around 18-20°C, and maintain a consistent sleep-wake schedule even on weekends.",
     isPublished: true,
-    downloads: 89,
+    lastReviewed: "2026-01-20",
+    downloads: 518,
+    fileUrl: "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
   },
   {
     id: "res-3",
-    title: "Crisis Support Guide",
-    description: "What to do in a mental health emergency and who to contact.",
-    category: "Emergency",
-    fileType: "pdf",
-    fileUrl: "/resources/crisis-guide.pdf",
-    lastReviewed: "2024-11-01",
+    title: "Coping with Burnout & Academic Fatigue",
+    category: "Academic Pressure",
+    summary: "Recognize the early signs of burnout and implement structured self-care boundaries.",
+    content: "Burnout manifests as emotional exhaustion, cynicism, and reduced academic efficacy. Take short 10-minute breaks every 50 minutes of studying using the Pomodoro technique. Set firm boundaries around academic work after 9 PM.",
     isPublished: true,
-    downloads: 203,
-  },
-  {
-    id: "res-4",
-    title: "Building Resilience",
-    description: "Strategies for bouncing back from setbacks and challenges.",
-    category: "Self-Help",
-    fileType: "link",
-    fileUrl: "https://college.edu/resources/resilience",
-    lastReviewed: "2024-09-10",
-    isPublished: true,
-    downloads: 67,
-  },
-  {
-    id: "res-5",
-    title: "Mindfulness Meditation",
-    description: "Guided audio sessions for daily mindfulness practice.",
-    category: "Wellness",
-    fileType: "video",
-    fileUrl: "/resources/mindfulness.mp4",
-    lastReviewed: "2024-11-10",
-    isPublished: false,
-    downloads: 45,
+    lastReviewed: "2026-02-01",
+    downloads: 289,
+    fileUrl: "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
   },
 ];
 
-// ============================================================
-// Sample Documents
-// ============================================================
-
-export const documents: Document[] = [
+export const documents: DocumentItem[] = [
   {
     id: "doc-1",
-    studentId: "user-1",
     studentName: "Arjun Mehta",
-    fileName: "medical-certificate.pdf",
-    fileSize: 245760,
-    fileType: "application/pdf",
-    uploadedAt: format(subDays(today, 1), "yyyy-MM-dd HH:mm"),
+    fileName: "Medical_Certificate_Dr_Patel.pdf",
+    uploadedAt: "2026-02-10 14:30",
     status: "pending",
     extractedFields: {
-      "Student Name": "Arjun Mehta",
-      "Student ID": "SC2023001",
-      "Date of Issue": "2024-11-10",
-      "Diagnosis": "Adjustment disorder with anxiety",
-      "Recommended Accommodations": "Extended exam time, reduced course load",
-      "Valid Until": "2024-12-10",
+      diagnosis: "Acute Viral Fever / Exhaustion",
+      recommendedRestDays: "3 Days",
+      doctorName: "Dr. R. Patel, MBBS",
+      issueDate: "2026-02-09",
     },
   },
   {
     id: "doc-2",
-    studentId: "user-1",
-    studentName: "Arjun Mehta",
-    fileName: "counselor-referral.pdf",
-    fileSize: 189440,
-    fileType: "application/pdf",
-    uploadedAt: format(subDays(today, 3), "yyyy-MM-dd HH:mm"),
+    studentName: "Priya Sharma",
+    fileName: "Counseling_Referral_Form.pdf",
+    uploadedAt: "2026-02-08 11:15",
     status: "reviewed",
+    extractedFields: {
+      diagnosis: "Situational Anxiety",
+      recommendedRestDays: "N/A",
+      doctorName: "Dr. A. Verma",
+      issueDate: "2026-02-08",
+    },
   },
 ];
 
-// ============================================================
-// Sample On-Duty Roster
-// ============================================================
-
-export const onDutyRoster: OnDutyRoster[] = [
+export const emergencyContacts: EmergencyContact[] = [
   {
-    id: "roster-1",
-    date: format(today, "yyyy-MM-dd"),
-    counselorId: "user-2",
+    id: "ec-1",
+    name: "Campus Security & Emergency Desk",
+    phone: "+91 (555) 0199",
+    description: "24/7 on-campus immediate response and security patrol.",
+    available: "24/7 Available",
+  },
+  {
+    id: "ec-2",
+    name: "National Crisis Helpline (Vandrevala Foundation)",
+    phone: "+91 9999 666 555",
+    description: "Professional mental health crisis support and suicide prevention.",
+    available: "24/7 Available",
+  },
+  {
+    id: "ec-3",
+    name: "College Psychological Crisis Hotline",
+    phone: "+91 (555) 0122",
+    description: "Direct line to on-call campus clinical psychologist.",
+    available: "8:00 AM – 10:00 PM IST",
+  },
+];
+
+export const onDutyRoster = [
+  {
+    id: "od-1",
+    date: format(today, "d MMM yyyy"),
     counselorName: "Dr. Sarah Johnson",
-    phone: "+91-98765-43210",
     email: "sarah.johnson@college.edu",
-  },
-  {
-    id: "roster-2",
-    date: format(addDays(today, 1), "yyyy-MM-dd"),
-    counselorId: "user-3",
-    counselorName: "Dr. Rajesh Patel",
-    phone: "+91-98765-43211",
-    email: "rajesh.patel@college.edu",
+    phone: "+91 (555) 0142",
   },
 ];
-
-// ============================================================
-// Emergency Contacts
-// ============================================================
-
-export const emergencyContacts = {
-  campusEmergency: "+91-98765-43200",
-  campusEmergencyLabel: "Campus Security (24/7)",
-  onDutyCounselor: {
-    name: "Dr. Sarah Johnson",
-    phone: "+91-98765-43210",
-    email: "sarah.johnson@college.edu",
-    available: true,
-  },
-  nationalHelplines: [
-    {
-      name: "iCall Psychological Counselling",
-      number: "+91-22-2556-3291",
-      verified: true,
-      note: "VERIFIED - Mon-Sat 10am-8pm",
-    },
-    {
-      name: "Vandrevala Foundation",
-      number: "+91-99996-66555",
-      verified: true,
-      note: "VERIFIED - 24/7",
-    },
-    {
-      name: "National Suicide Prevention Helpline",
-      number: "1800-599-0019",
-      verified: false,
-      note: "VERIFY - Government helpline",
-    },
-    {
-      name: "Snehi India",
-      number: "+91-11-6597-8181",
-      verified: false,
-      note: "VERIFY - Mon-Sat 10am-6pm",
-    },
-  ],
-};

@@ -1,46 +1,27 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Upload, FileText, CheckCircle, AlertCircle } from "lucide-react";
+import { Upload, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { toast } from "@/components/ui/sonner";
 import { uploadDocument } from "@/lib/api";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 export default function DocumentUpload() {
-  const navigate = useNavigate();
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [dragActive, setDragActive] = useState(false);
-
-  const MAX_SIZE = 10 * 1024 * 1024; // 10 MB
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragActive(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragActive(false);
-  };
+  const [dragOver, setDragOver] = useState(false);
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
-    setDragActive(false);
-    const droppedFile = e.dataTransfer.files[0];
-    if (droppedFile) handleFileSelect(droppedFile);
-  };
-
-  const handleFileSelect = (selectedFile: File) => {
-    if (selectedFile.type !== "application/pdf") {
-      toast.error("Only PDF files are allowed");
-      return;
+    setDragOver(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      const f = e.dataTransfer.files[0];
+      if (f.type !== "application/pdf") {
+        toast.error("Only PDF files are allowed");
+        return;
+      }
+      setFile(f);
     }
-    if (selectedFile.size > MAX_SIZE) {
-      toast.error("File size exceeds 10 MB limit");
-      return;
-    }
-    setFile(selectedFile);
   };
 
   const handleUpload = async () => {
@@ -50,136 +31,104 @@ export default function DocumentUpload() {
       await uploadDocument(file, "user-1");
       toast.success("Document uploaded successfully");
       setFile(null);
-      navigate("/counselor/documents/review");
-    } catch (error: any) {
-      toast.error(error.message || "Upload failed");
+    } catch {
+      toast.error("Failed to upload document");
     } finally {
       setUploading(false);
     }
   };
 
-  const removeFile = () => {
-    setFile(null);
-  };
-
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-        <Button variant="outline" onClick={() => navigate("/counselor/dashboard")} size="sm">
-          ← Back to Dashboard
-        </Button>
-        <h1 className="text-lg font-semibold text-slate-900 font-heading">
-          Document Upload
+    <div className="space-y-6 max-w-3xl mx-auto">
+      <div>
+        <h1 className="text-2xl md:text-3xl font-heading font-bold text-[#1B2F3A]">
+          Upload Document & AI OCR
         </h1>
-        <div className="w-10" />
+        <p className="text-slate-600 text-sm mt-1">
+          Upload medical certificates or referral PDFs for automated field extraction.
+        </p>
       </div>
 
-      <main className="max-w-2xl mx-auto px-4 py-8 space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Upload Document
-            </CardTitle>
-            <CardDescription className="text-xs text-slate-500">
-              PDF only. Maximum file size: 10 MB.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <div
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              className={`
-                border-2 border-dashed rounded-2xl p-8 text-center transition-colors
-                ${dragActive
-                  ? "bg-teal-50 border-teal-200"
-                  : "bg-white border-slate-200 hover:border-teal-400"
-              }`}
-            >
-              <div className="flex flex-col items-center justify-center gap-3">
-                <Upload className="w-8 h-8 text-slate-400" />
-                <p className="text-sm font-medium text-slate-700">
-                  Click to upload or drag and drop
-                </p>
-                <p className="text-xs text-slate-500">
-                  PDF only • Max 10 MB
-                </p>
-                <Button
-                  onClick={() => {
-                    const input = document.getElementById("file-input") as HTMLInputElement;
-                    input?.click();
-                  }}
-                  variant="outline"
-                  size="sm"
-                >
-                  Browse Files
-                </Button>
-                <input
-                  id="file-input"
-                  type="file"
-                  accept=".pdf"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) handleFileSelect(f);
-                  }}
-                />
-              </div>
+      <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+        <CardHeader>
+          <CardTitle className="text-lg font-heading text-[#1B2F3A]">
+            Upload PDF Document
+          </CardTitle>
+          <CardDescription className="text-slate-600 text-sm">
+            Maximum file size: 10 MB. PDF format only.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={handleDrop}
+            className={cn(
+              "border-2 border-dashed rounded-2xl p-8 text-center transition-colors",
+              dragOver
+                ? "border-teal-700 bg-teal-50/50"
+                : "border-[#D4E4E1] bg-[#EEF5F4]/40 hover:bg-[#EEF5F4]"
+            )}
+          >
+            <div className="w-12 h-12 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center mx-auto text-teal-700 mb-3 shadow-sm">
+              <Upload className="w-6 h-6" />
             </div>
-          </CardContent>
-        </Card>
-
-        {file && (
-          <Card className="border-teal-200 bg-teal-50/50">
-            <CardHeader>
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Selected File
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <div className="flex items-center gap-3 p-4">
-                <div className="w-12 h-12 bg-teal-100 rounded-lg flex items-center justify-center text-teal-600">
-                  <FileText className="w-6 h-6" />
+            {file ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-center gap-2 text-sm font-semibold text-[#1B2F3A]">
+                  <FileText className="w-4 h-4 text-teal-700" />
+                  <span>{file.name}</span>
                 </div>
-                <div className="flex-1">
-                  <p className="text-sm font-medium text-slate-900 truncate">
-                    {file.name}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    {(file.size / 1024 / 1024).toFixed(2)} MB • PDF
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={removeFile}
-                  className="text-slate-500 hover:text-slate-900"
-                >
-                  Remove
-                </Button>
+                <p className="text-xs text-slate-500">
+                  {(file.size / 1024).toFixed(1)} KB
+                </p>
               </div>
-            </CardContent>
-          </Card>
-        )}
+            ) : (
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-[#1B2F3A]">
+                  Drag and drop your PDF here, or browse
+                </p>
+                <p className="text-xs text-slate-500">Supports medical certificates and referrals</p>
+              </div>
+            )}
+            <input
+              type="file"
+              accept=".pdf,application/pdf"
+              className="hidden"
+              id="file-upload-input"
+              onChange={(e) => {
+                if (e.target.files && e.target.files[0]) {
+                  const f = e.target.files[0];
+                  if (f.type !== "application/pdf") {
+                    toast.error("Only PDF files are allowed");
+                    return;
+                  }
+                  setFile(f);
+                }
+              }}
+            />
+            <label
+              htmlFor="file-upload-input"
+              className="mt-4 inline-block px-4 py-2 bg-white border border-[#D4E4E1] text-[#1B2F3A] rounded-lg text-sm font-medium cursor-pointer hover:bg-slate-50 shadow-sm"
+            >
+              Select PDF File
+            </label>
+          </div>
 
-        <Button
-          onClick={handleUpload}
-          disabled={!file || uploading}
-          className="w-full bg-teal-600 hover:bg-teal-700 text-white flex items-center justify-center gap-2"
-        >
-          {uploading ? (
-            <>
-              <CheckCircle className="w-4 h-4 animate-spin" />
-              Uploading...
-            </>
-          ) : (
-            <>
-              <CheckCircle className="w-4 h-4" />
-              Upload Document
-            </>
-          )}
-        </Button>
-      </main>
+          <div className="flex justify-end">
+            <Button
+              onClick={handleUpload}
+              disabled={!file || uploading}
+              className="bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
+            >
+              {uploading ? "Extracting & Uploading..." : "Upload & Run OCR"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

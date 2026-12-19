@@ -1,128 +1,88 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Search, Filter, FileText, Link as LinkIcon, Play, Download } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
+import { BookOpen, Download, Search, CheckCircle } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { resources } from "@/data/sampleData";
-import { getResources } from "@/lib/api";
-import { useEffect } from "react";
+import { resources, type Resource } from "@/data/sampleData";
+import { getAllResources } from "@/lib/api";
 
 export default function Resources() {
-  const navigate = useNavigate();
-  const [resourcesList, setResourcesList] = useState<typeof resources>([]);
-  const [categoryFilter, setCategoryFilter] = useState("All");
-  const [loading, setLoading] = useState(false);
-
-  const categories = ["All", ...new Set(resources.map((r) => r.category))];
+  const [resourcesList, setResourcesList] = useState<Resource[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    setLoading(true);
-    getResources().then((data) => {
-      setResourcesList(data);
+    getAllResources().then((data) => {
+      setResourcesList(data.filter((r) => r.isPublished));
       setLoading(false);
     });
   }, []);
 
-  const filteredResources = categoryFilter === "All"
-    ? resourcesList
-    : resourcesList.filter((r) => r.category === categoryFilter);
-
-  const fileTypeIcon = (type: string) => {
-    switch (type) {
-      case "pdf": return <FileText className="w-4 h-4" />;
-      case "link": return <LinkIcon className="w-4 h-4" />;
-      case "video": return <Play className="w-4 h-4" />;
-      default: return <FileText className="w-4 h-4" />;
-    }
-  };
+  const filtered = resourcesList.filter(
+    (r) =>
+      r.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      r.summary.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      r.category.toLowerCase().includes(searchQuery.toLowerCase())
+  );
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-        <Button variant="outline" onClick={() => navigate("/student/dashboard")} size="sm">
-          ← Back to Dashboard
-        </Button>
-        <h1 className="text-lg font-semibold text-slate-900 font-heading">
-          Resources
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl md:text-3xl font-heading font-bold text-[#1B2F3A]">
+          Wellness Guides & Resources
         </h1>
-        <div className="w-10" />
+        <p className="text-slate-600 text-sm mt-1">
+          Clinically reviewed self-care guides, coping strategies, and mental health toolkits.
+        </p>
       </div>
 
-      <main className="max-w-5xl mx-auto px-4 py-8 space-y-6">
-        {/* Search & Filter */}
-        <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-end">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-            <input
-              type="text"
-              placeholder="Search resources..."
-              className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-            />
-          </div>
-          <div className="flex gap-2">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setCategoryFilter(cat)}
-                className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
-                  categoryFilter === cat
-                    ? "bg-teal-600 text-white border-teal-600"
-                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </div>
+      <div className="relative max-w-md">
+        <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
+        <Input
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search guides by topic or keyword..."
+          className="pl-10 bg-white border-[#D4E4E1] rounded-xl"
+        />
+      </div>
 
-        {/* Resource Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {loading ? (
-            <div className="col-span-3 h-64 flex items-center justify-center">
-              <p className="text-slate-500">Loading resources...</p>
-            </div>
-          ) : filteredResources.length > 0 ? (
-            filteredResources.map((resource) => (
-              <Card
-                key={resource.id}
-                onClick={() => navigate(`/student/resources/${resource.id}`)}
-                className="cursor-pointer hover:shadow-md transition-shadow group"
-              >
-                <CardContent className="pt-6">
-                  <div className="flex items-center gap-2 mb-3">
-                    {fileTypeIcon(resource.fileType)}
-                    <span className="text-xs text-slate-500 uppercase font-semibold">
-                      {resource.fileType.toUpperCase()}
+      {loading ? (
+        <p className="text-sm text-slate-500">Loading wellness resources...</p>
+      ) : filtered.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filtered.map((res) => (
+            <Link key={res.id} to={`/student/resources/${res.id}`} className="group">
+              <Card className="rounded-2xl border-[#D4E4E1] hover:border-teal-600 transition-all shadow-sm h-full flex flex-col justify-between bg-white">
+                <CardHeader>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                      {res.category}
                     </span>
-                  </div>
-                  <CardTitle className="text-sm font-semibold text-slate-900 leading-snug">
-                    {resource.title}
-                  </CardTitle>
-                  <CardDescription className="text-xs text-slate-500 mt-1 line-clamp-2">
-                    {resource.description}
-                  </CardDescription>
-                  <div className="mt-4 flex items-center justify-between pt-4 border-t border-slate-100">
-                    <div className="flex items-center gap-1">
-                      <Download className="w-3 h-3 text-slate-400" />
-                      <span className="text-xs text-slate-500">{resource.downloads} downloads</span>
+                    <div className="flex items-center gap-1 text-[11px] text-emerald-700 font-medium">
+                      <CheckCircle className="w-3.5 h-3.5" />
+                      <span>Verified</span>
                     </div>
-                    <span className="text-xs text-teal-600 font-medium">
-                      Last reviewed: {resource.lastReviewed}
-                    </span>
                   </div>
+                  <CardTitle className="text-lg font-heading text-[#1B2F3A] group-hover:text-teal-700 transition-colors">
+                    {res.title}
+                  </CardTitle>
+                  <CardDescription className="text-slate-600 text-xs line-clamp-2 mt-1">
+                    {res.summary}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="pt-0 flex items-center justify-between text-xs text-slate-500 border-t border-[#D4E4E1] mt-4 pt-3">
+                  <span>Reviewed: {res.lastReviewed}</span>
+                  <span className="font-medium text-teal-700 group-hover:underline">Read Guide &rarr;</span>
                 </CardContent>
               </Card>
-            ))
-          ) : (
-            <div className="col-span-3">
-              <p className="text-slate-500 text-sm text-center py-8">
-                No resources found in this category.
-              </p>
-            </div>
-          )}
+            </Link>
+          ))}
         </div>
-      </main>
+      ) : (
+        <div className="text-center py-12 text-slate-500 text-sm">
+          No wellness resources found matching your search.
+        </div>
+      )}
     </div>
   );
 }

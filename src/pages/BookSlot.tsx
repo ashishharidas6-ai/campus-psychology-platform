@@ -1,199 +1,211 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Clock } from "lucide-react";
+import { useState, useEffect } from "react";
+import { format, addDays } from "date-fns";
+import { Calendar as CalendarIcon, Clock, User, Check, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { StatusChip } from "@/components/StatusChip";
-import { slots } from "@/data/sampleData";
-import { requestBooking } from "@/lib/api";
-import { toast } from "sonner";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { addDays } from "date-fns";
+import { FormField } from "@/components/FormField";
+import { slots, type Slot } from "@/data/sampleData";
+import { getSlots, requestBooking } from "@/lib/api";
+import { getCurrentUser } from "@/lib/auth";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 const DAYS = [
   { label: "Today", offset: 0 },
   { label: "Tomorrow", offset: 1 },
-  { label: "Day After", offset: 2 },
-];
-
-const TIME_SLOTS = [
-  "09:00", "09:30", "10:00", "10:30", "11:00", "11:30",
-  "14:00", "14:30", "15:00", "15:30", "16:00", "16:30",
+  { label: "Day after", offset: 2 },
 ];
 
 export default function BookSlot() {
-  const navigate = useNavigate();
+  const user = getCurrentUser();
   const [selectedDayIndex, setSelectedDayIndex] = useState(0);
-  const [selectedSlot, setSelectedSlot] = useState<typeof slots[number] | null>(null);
+  const [slotsList, setSlotsList] = useState<Slot[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [note, setNote] = useState("");
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [booking, setBooking] = useState(false);
+
+  useEffect(() => {
+    getSlots().then((data) => {
+      setSlotsList(data);
+      setLoading(false);
+    });
+  }, []);
 
   const selectedDay = DAYS[selectedDayIndex];
   const targetDate = addDays(new Date(), selectedDay.offset);
-  const dateStr = targetDate.toISOString().split("T")[0];
+  const dateStr = format(targetDate, "yyyy-MM-dd");
 
-  const daySlots = slots.filter((s) => s.date === dateStr);
+  const daySlots = slotsList.filter((s) => s.date === dateStr);
 
-  const handleSelectSlot = (slot: typeof slots[number]) => {
-    if (slot.status !== "available") return;
-    setSelectedSlot(slot);
-    setDialogOpen(true);
-  };
-
-  const handleConfirm = async () => {
+  const handleBook = async () => {
     if (!selectedSlot) return;
-    setLoading(true);
+    setBooking(true);
     try {
-      await requestBooking(selectedSlot.id, note || undefined);
-      toast.success("Session requested successfully");
-      setDialogOpen(false);
+      await requestBooking({
+        studentId: user.id,
+        studentName: user.name,
+        counselorId: selectedSlot.counselorId,
+        counselorName: selectedSlot.counselorName,
+        date: selectedSlot.date,
+        startTime: selectedSlot.startTime,
+        endTime: selectedSlot.endTime,
+        note: note.trim() || undefined,
+      });
+      toast.success("Session request submitted successfully");
       setSelectedSlot(null);
       setNote("");
-      navigate("/student/dashboard");
-    } catch (error) {
-      toast.error("Failed to request slot");
+      // Mark slot as booked locally
+      setSlotsList((prev) =>
+        prev.map((s) => (s.id === selectedSlot.id ? { ...s, status: "booked" } : s))
+      );
+    } catch {
+      toast.error("Failed to book session");
     } finally {
-      setLoading(false);
+      setBooking(false);
     }
   };
 
-  const getDayButtonClass = (isSelected: boolean) => {
-    return cn(
-      "px-4 py-2 rounded-lg text-sm font-medium transition-all border whitespace-nowrap",
-      isSelected
-        ? "bg-teal-600 text-white border-teal-600"
-        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-    );
-  };
-
-  const getSlotButtonClass = (isAvailable: boolean, isRequested: boolean) => {
-    return cn(
-      "flex flex-col items-center justify-center p-3 rounded-xl border transition-all text-center",
-      isAvailable
-        ? "bg-white border-teal-200 text-slate-900 hover:bg-teal-50 hover:border-teal-400"
-        : isRequested
-        ? "bg-amber-50 border-amber-200 text-amber-700"
-        : "bg-slate-100 border-slate-200 text-slate-400"
-    );
-  };
-
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-        <Button variant="outline" onClick={() => navigate("/student/dashboard")} size="sm">
-          ← Back to Dashboard
-        </Button>
-        <h1 className="text-lg font-semibold text-slate-900 font-heading">
-          Book a Slot
+    <div className="space-y-6 max-w-4xl mx-auto">
+      <div>
+        <h1 className="text-2xl md:text-3xl font-heading font-bold text-[#1B2F3A]">
+          Book a Counseling Slot
         </h1>
-        <div className="w-10" />
+        <p className="text-slate-600 text-sm mt-1">
+          Select an available time slot from the 3-day rolling schedule (IST timezone).
+        </p>
       </div>
 
-      <main className="max-w-4xl mx-auto px-4 py-8 space-y-6">
-        {/* Day Tabs */}
-        <div className="flex gap-2 overflow-x-auto pb-2">
-          {DAYS.map((day, index) => {
-            const date = addDays(new Date(), index);
-            const isSelected = index === selectedDayIndex;
-            return (
-              <button
-                key={day.label}
-                onClick={() => setSelectedDayIndex(index)}
-                className={getDayButtonClass(isSelected)}
-              >
-                {day.label} ({date.toLocaleDateString("en-IN", { day: "numeric", month: "short" })})
-              </button>
-            );
-          })}
-        </div>
+      {/* Day Tabs */}
+      <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Select day">
+        {DAYS.map((day, index) => {
+          const date = addDays(new Date(), day.offset);
+          const isSelected = index === selectedDayIndex;
+          return (
+            <button
+              key={day.label}
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setSelectedDayIndex(index)}
+              className={cn(
+                "px-4 py-2.5 rounded-xl text-sm font-medium transition-colors border whitespace-nowrap",
+                isSelected
+                  ? "bg-teal-700 text-white border-teal-700"
+                  : "bg-white text-[#1B2F3A] border-[#D4E4E1] hover:bg-[#EEF5F4]"
+              )}
+            >
+              {day.label} ({format(date, "d MMM")})
+            </button>
+          );
+        })}
+      </div>
 
-        {/* Time Grid */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Select a Time
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 p-4">
-              {TIME_SLOTS.map((time) => {
-                const slot = daySlots.find((s) => s.startTime === time);
-                const isAvailable = slot?.status === "available";
-                const isRequested = slot?.status === "requested";
-                const isUnavailable = slot?.status === "unavailable" || slot?.status === "booked";
+      <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+        <CardHeader>
+          <CardTitle className="text-lg font-heading text-[#1B2F3A]">
+            Available Slots — {format(targetDate, "EEEE, d MMM")}
+          </CardTitle>
+          <CardDescription className="text-slate-600 text-sm">
+            Click an available slot to request an appointment
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <p className="text-sm text-slate-500">Loading available slots...</p>
+          ) : daySlots.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+              {daySlots.map((slot) => {
+                const isAvailable = slot.status === "available";
+                const isSelected = selectedSlot?.id === slot.id;
 
                 return (
                   <button
-                    key={time}
-                    onClick={() => isAvailable && handleSelectSlot(slot!)}
+                    key={slot.id}
                     disabled={!isAvailable}
-                    className={getSlotButtonClass(isAvailable, isRequested)}
-                  >
-                    <Clock className="w-4 h-4 mb-1" />
-                    <span className="text-sm font-medium">{time}</span>
-                    {!isAvailable && (
-                      <span className="text-[10px] uppercase mt-0.5">
-                        {isRequested ? "Requested" : "Unavailable"}
-                      </span>
+                    onClick={() => setSelectedSlot(slot)}
+                    className={cn(
+                      "flex flex-col p-4 rounded-xl border text-left transition-all",
+                      isSelected
+                        ? "bg-teal-700 text-white border-teal-700 shadow-md"
+                        : isAvailable
+                        ? "bg-white border-[#D4E4E1] hover:border-teal-600 text-[#1B2F3A]"
+                        : "bg-slate-100 border-slate-200 text-slate-400 opacity-70 cursor-not-allowed"
                     )}
+                  >
+                    <div className="flex items-center justify-between w-full mb-2">
+                      <span className="text-xs font-semibold uppercase tracking-wider">
+                        {slot.startTime} – {slot.endTime} IST
+                      </span>
+                      <span
+                        className={cn(
+                          "text-[10px] px-2 py-0.5 rounded-full font-medium",
+                          isSelected
+                            ? "bg-teal-800 text-white"
+                            : isAvailable
+                            ? "bg-teal-50 text-teal-800 border border-teal-200"
+                            : "bg-slate-200 text-slate-600"
+                        )}
+                      >
+                        {isAvailable ? "Available" : "Booked"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-sm font-medium">
+                      <User className="w-4 h-4 shrink-0 opacity-75" />
+                      <span className="truncate">{slot.counselorName}</span>
+                    </div>
                   </button>
                 );
               })}
             </div>
-          </CardContent>
-        </Card>
+          ) : (
+            <div className="text-center py-8 text-slate-500 text-sm">
+              No slots available for this day. Please check another day.
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
-        {/* Legend */}
-        <div className="flex items-center gap-2 text-xs text-slate-500">
-          <div className="w-3 h-3 rounded-full bg-teal-100 border border-teal-200" />
-          <span>Available</span>
-          <div className="w-3 h-3 rounded-full bg-amber-100 border border-amber-200 ml-4" />
-          <span>Requested</span>
-          <div className="w-3 h-3 rounded-full bg-slate-100 border border-slate-200 ml-4" />
-          <span>Unavailable</span>
-        </div>
-      </main>
-
-      {/* Confirmation Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Request Session</DialogTitle>
-            <DialogDescription>
-              Request a slot with {selectedSlot?.counselorName} on{" "}
-              {selectedSlot?.date} at {selectedSlot?.startTime}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                Additional Note (optional)
-              </label>
+      {selectedSlot && (
+        <Card className="rounded-2xl border-teal-600 bg-teal-50/40 shadow-sm animate-in fade-in-50">
+          <CardHeader>
+            <CardTitle className="text-base font-heading text-[#1B2F3A]">
+              Confirm Appointment Request
+            </CardTitle>
+            <CardDescription className="text-slate-600 text-sm">
+              {selectedSlot.counselorName} • {selectedSlot.date} at {selectedSlot.startTime} IST
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <FormField label="Note for Counselor (Optional)" id="booking-note">
               <Textarea
+                id="booking-note"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="e.g. I'd like to discuss exam anxiety..."
-                className="h-24"
+                placeholder="Briefly describe what you'd like to discuss..."
+                className="bg-white border-[#D4E4E1] rounded-xl h-24"
               />
+            </FormField>
+            <div className="flex justify-end gap-3">
+              <Button
+                variant="outline"
+                onClick={() => setSelectedSlot(null)}
+                className="border-[#D4E4E1] rounded-lg"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleBook}
+                disabled={booking}
+                className="bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
+              >
+                {booking ? "Submitting..." : "Confirm Request"}
+              </Button>
             </div>
-          </div>
-          <DialogFooter>
-            <Button onClick={() => setDialogOpen(false)} variant="outline">
-              Cancel
-            </Button>
-            <Button
-              onClick={handleConfirm}
-              disabled={loading || !selectedSlot}
-              className="bg-teal-600 hover:bg-teal-700 text-white"
-            >
-              {loading ? "Requesting..." : "Confirm Request"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

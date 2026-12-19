@@ -1,50 +1,54 @@
-import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { Check, CheckCheck } from "lucide-react";
 
 interface MessageBubbleProps {
   text: string;
-  senderName: string;
   timestamp: string;
-  read: boolean;
   isSender: boolean;
+  senderName?: string;
+  read?: boolean;
 }
 
 export function MessageBubble({
   text,
-  senderName,
   timestamp,
-  read,
   isSender,
+  senderName,
+  read = true,
 }: MessageBubbleProps) {
-  const time = new Date(timestamp).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
   return (
     <div
       className={cn(
-        "flex flex-col mb-4",
-        isSender ? "items-end" : "items-start"
+        "flex flex-col mb-3 max-w-[80%] sm:max-w-[70%]",
+        isSender ? "ml-auto items-end" : "mr-auto items-start"
       )}
     >
-      {!isSender && (
-        <span className="text-xs text-slate-500 mb-1">{senderName}</span>
+      {senderName && !isSender && (
+        <span className="text-xs font-medium text-slate-500 mb-1 ml-1">
+          {senderName}
+        </span>
       )}
       <div
         className={cn(
-          "max-w-[80%] rounded-2xl px-4 py-2 text-sm break-words shadow-sm",
+          "rounded-2xl px-4 py-3 text-sm shadow-sm",
           isSender
-            ? "bg-teal-600 text-white rounded-tr-none"
-            : "bg-slate-100 text-slate-900 rounded-tl-none"
+            ? "bg-teal-700 text-white rounded-br-none"
+            : "bg-[#EEF5F4] text-[#1B2F3A] border border-[#D4E4E1] rounded-bl-none"
         )}
       >
-        {text}
+        <p className="leading-relaxed whitespace-pre-wrap">{text}</p>
       </div>
-      <div className={cn("flex items-center gap-1 mt-0.5", isSender ? "ml-auto" : "")}>
-        <span className="text-[10px] text-slate-400">{time}</span>
-        {!isSender && !read && (
-          <span className="w-1.5 h-1.5 rounded-full bg-teal-600" aria-label="unread" />
+      <div
+        className={cn(
+          "flex items-center gap-1 mt-1 text-[11px] text-slate-400 px-1",
+          isSender ? "justify-end" : "justify-start"
+        )}
+      >
+        <span>{timestamp}</span>
+        {isSender && (
+          <span className={cn(read ? "text-teal-600" : "text-slate-400")}>
+            {read ? <CheckCheck className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+          </span>
         )}
       </div>
     </div>

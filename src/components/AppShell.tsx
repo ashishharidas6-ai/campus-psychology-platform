@@ -4,19 +4,18 @@ import {
   LayoutDashboard,
   Calendar,
   MessageCircle,
-  FileText,
+  BookOpen,
   ShieldAlert,
   Settings,
   User,
-  UserPlus,
   Upload,
+  FileCheck,
   LogOut,
-  Menu,
-  ChevronRight,
+  HeartHandshake,
 } from "lucide-react";
 import { EmergencyFAB } from "./EmergencyFAB";
 import { EmergencyHeader } from "./EmergencyHeader";
-import { getCurrentUser, signOut, setRole, type UserRole } from "@/lib/auth";
+import { getCurrentUser, signOut, type UserRole } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
@@ -26,268 +25,155 @@ interface NavItem {
   roles: UserRole[];
 }
 
-const STUDENT_NAV: NavItem[] = [
+const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/student/dashboard", icon: LayoutDashboard, roles: ["student"] },
-  { label: "Book a Slot", href: "/student/book", icon: Calendar, roles: ["student"] },
+  { label: "Book Slot", href: "/student/book", icon: Calendar, roles: ["student"] },
   { label: "Messages", href: "/student/messages", icon: MessageCircle, roles: ["student"] },
-  { label: "Resources", href: "/student/resources", icon: FileText, roles: ["student"] },
-];
+  { label: "Resources", href: "/student/resources", icon: BookOpen, roles: ["student"] },
 
-const COUNSELOR_NAV: NavItem[] = [
   { label: "Dashboard", href: "/counselor/dashboard", icon: LayoutDashboard, roles: ["counselor"] },
   { label: "Availability", href: "/counselor/availability", icon: Calendar, roles: ["counselor"] },
-  { label: "Session Records", href: "/counselor/session/new", icon: FileText, roles: ["counselor"] },
-  { label: "Documents", href: "/counselor/documents/upload", icon: Upload, roles: ["counselor"] },
-];
+  { label: "Upload Doc", href: "/counselor/documents/upload", icon: Upload, roles: ["counselor"] },
+  { label: "Review Doc", href: "/counselor/documents/review", icon: FileCheck, roles: ["counselor"] },
 
-const ADMIN_NAV: NavItem[] = [
-  { label: "Admin", href: "/admin", icon: ShieldAlert, roles: ["admin"] },
-];
+  { label: "Admin Console", href: "/admin", icon: ShieldAlert, roles: ["admin"] },
 
-function getNavItems(role: UserRole): NavItem[] {
-  const all: NavItem[] = [...STUDENT_NAV, ...COUNSELOR_NAV, ...ADMIN_NAV];
-  return all.filter((item) => item.roles.includes(role));
-}
+  { label: "Settings", href: "/settings", icon: Settings, roles: ["student", "counselor", "admin"] },
+];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const user = getCurrentUser();
   const location = useLocation();
   const navigate = useNavigate();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const [, setRefresh] = useState(0);
 
-  const navItems = getNavItems(user.role);
-  const isMobile = window.innerWidth < 768;
+  const navItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
 
   const handleSignOut = () => {
     signOut();
-    navigate("/");
-  };
-
-  const handleRoleChange = (role: UserRole) => {
-    setRole(role);
-    setRoleMenuOpen(false);
+    setRefresh((r) => r + 1);
     navigate("/");
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Mobile Bottom Nav */}
-      {isMobile && (
-        <nav className="fixed bottom-0 left-0 right-0 h-16 bg-white border-t border-slate-200 flex items-center justify-center z-40">
+    <div className="min-h-screen bg-white text-[#1B2F3A] flex flex-col md:flex-row">
+      {/* Desktop Left Side Navigation */}
+      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#EEF5F4] border-r border-[#D4E4E1] z-30">
+        <div className="p-6 flex items-center gap-3 border-b border-[#D4E4E1]">
+          <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
+            <HeartHandshake className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="font-heading font-semibold text-base text-[#1B2F3A] truncate">
+              Campus Care
+            </p>
+            <p className="text-xs text-slate-600 capitalize">{user.role} portal</p>
+          </div>
+        </div>
+
+        <nav className="flex-1 p-4 space-y-1 overflow-y-auto" aria-label="Main navigation">
           {navItems.map((item) => {
-            const isActive = location.pathname === item.href;
+            const isActive =
+              location.pathname === item.href ||
+              (item.href !== "/settings" && location.pathname.startsWith(item.href + "/"));
             return (
               <Link
                 key={item.href}
                 to={item.href}
                 className={cn(
-                  "flex flex-col items-center justify-center w-full h-full text-sm font-medium transition-colors",
+                  "flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors",
                   isActive
-                    ? "text-teal-600"
-                    : "text-slate-500 hover:text-teal-600"
+                    ? "bg-teal-700 text-white shadow-sm"
+                    : "text-[#1B2F3A] hover:bg-white/80"
                 )}
               >
-                <item.icon className={cn("w-5 h-5 mb-0.5", isActive && "text-teal-600")} />
+                <item.icon className="w-4 h-4 shrink-0" />
                 <span>{item.label}</span>
               </Link>
             );
           })}
         </nav>
-      )}
 
-      {/* Desktop Layout */}
-      {!isMobile && (
-        <div className="flex h-screen overflow-hidden">
-          {/* Sidebar */}
-          <aside className="w-64 bg-white border-r border-slate-200 flex-shrink-0 z-20">
-            <div className="p-6">
-              <div className="flex items-center gap-3 mb-8">
-                <div className="w-8 h-8 bg-teal-600 rounded-lg flex items-center justify-center text-white">
-                  <User className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-900 leading-tight">
-                    {user.name}
-                  </h2>
-                  <p className="text-xs text-slate-500">{user.role}</p>
-                </div>
-              </div>
-              <nav className="space-y-1">
-                {navItems.map((item) => {
-                  const isActive = location.pathname === item.href;
-                  return (
-                    <Link
-                      key={item.href}
-                      to={item.href}
-                      className={cn(
-                        "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-                        isActive
-                          ? "bg-teal-50 text-teal-700"
-                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                      )}
-                    >
-                      <item.icon className="w-4 h-4" />
-                      {item.label}
-                    </Link>
-                  );
-                })}
-              </nav>
+        <div className="p-4 border-t border-[#D4E4E1] space-y-3">
+          <div className="flex items-center gap-3 px-2">
+            <div className="w-8 h-8 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shrink-0">
+              <User className="w-4 h-4" />
             </div>
-            <div className="p-6 border-t border-slate-200 mt-auto">
-              <button
-                onClick={handleSignOut}
-                className="flex items-center gap-3 w-full px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-              >
-                <LogOut className="w-4 h-4" />
-                Sign Out
-              </button>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[#1B2F3A] truncate">{user.name}</p>
+              <p className="text-xs text-slate-600 truncate">{user.email}</p>
             </div>
-          </aside>
-
-          {/* Main Content */}
-          <div className="flex-1 flex flex-col overflow-hidden">
-            {/* Header */}
-            <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 shrink-0 z-10">
-              <div className="flex items-center gap-4">
-                <button
-                  onClick={() => setSidebarOpen(!sidebarOpen)}
-                  className="p-2 text-slate-500 hover:text-slate-700 rounded-lg hover:bg-slate-100"
-                  aria-label="Toggle sidebar"
-                >
-                  <Menu className="w-5 h-5" />
-                </button>
-                <h1 className="text-xl font-semibold text-slate-900 font-heading">
-                  Campus Counseling
-                </h1>
-              </div>
-              <div className="flex items-center gap-3">
-                <EmergencyHeader />
-                <div className="relative">
-                  <button
-                    onClick={() => setRoleMenuOpen(!roleMenuOpen)}
-                    className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-full text-sm font-medium text-slate-700 transition-colors"
-                    aria-haspopup="true"
-                    aria-expanded={roleMenuOpen}
-                  >
-                    <User className="w-4 h-4" />
-                    <span>{user.name}</span>
-                    <ChevronRight className="w-3 h-3" />
-                  </button>
-                  {roleMenuOpen && (
-                    <div className="absolute right-0 mt-2 w-48 bg-white border border-slate-200 rounded-lg shadow-lg py-2 z-50">
-                      <div className="px-4 py-2 text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                        Switch Role (Demo)
-                      </div>
-                      {["student", "counselor", "admin"].map((role) => (
-                        <button
-                          key={role}
-                          onClick={() => handleRoleChange(role as UserRole)}
-                          className={cn(
-                            "flex items-center gap-3 w-full px-4 py-2 text-sm transition-colors",
-                            user.role === role
-                              ? "bg-teal-50 text-teal-700"
-                              : "text-slate-600 hover:bg-slate-100"
-                          )}
-                        >
-                          {role.charAt(0).toUpperCase() + role.slice(1)}
-                          {user.role === role && (
-                            <span className="ml-auto text-xs bg-teal-100 text-teal-700 px-2 py-0.5 rounded-full">
-                              Active
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </header>
-
-            {/* Content */}
-            <main className="flex-1 overflow-y-auto p-6">
-              {children}
-            </main>
           </div>
-        </div>
-      )}
-
-      {/* Mobile Header */}
-      {isMobile && (
-        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-4 shrink-0 z-20">
           <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="p-2 text-slate-500 hover:text-slate-700 rounded-lg hover:bg-slate-100"
-            aria-label="Toggle menu"
+            onClick={handleSignOut}
+            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50 rounded-xl transition-colors"
           >
-            <Menu className="w-5 h-5" />
+            <LogOut className="w-4 h-4" />
+            <span>Sign out</span>
           </button>
-          <h1 className="text-lg font-semibold text-slate-900 font-heading">
-            Campus Counseling
-          </h1>
-          <div className="flex items-center gap-2">
-            <EmergencyHeader />
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 md:pl-64 flex flex-col min-h-screen">
+        {/* Top Header */}
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#D4E4E1] px-4 md:px-8 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-2 md:hidden">
+            <HeartHandshake className="w-5 h-5 text-teal-700" />
+            <span className="font-heading font-semibold text-base text-[#1B2F3A]">
+              Campus Care
+            </span>
+          </div>
+          <div className="hidden md:block text-sm text-slate-600">
+            All times displayed in <span className="font-medium text-[#1B2F3A]">IST (Asia/Kolkata)</span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="hidden md:block">
+              {user.role === "student" && <EmergencyHeader />}
+            </div>
+            <Link
+              to="/settings"
+              className="md:hidden p-2 rounded-lg text-[#1B2F3A] hover:bg-[#EEF5F4]"
+              aria-label="Settings"
+            >
+              <Settings className="w-5 h-5" />
+            </Link>
           </div>
         </header>
-      )}
 
-      {/* Mobile Sidebar Overlay */}
-      {isMobile && sidebarOpen && (
-        <div className="fixed inset-0 z-30 bg-black/50 backdrop-blur-sm" onClick={() => setSidebarOpen(false)} />
-      )}
+        <main className="flex-1 p-4 md:p-8 pb-24 md:pb-10 max-w-6xl w-full mx-auto space-y-6">
+          {children}
+        </main>
+      </div>
 
-      {isMobile && sidebarOpen && (
-        <div className="fixed left-0 top-0 bottom-0 w-64 bg-white border-r border-slate-200 z-40 flex flex-col">
-          <div className="p-6">
-            <div className="flex items-center gap-3 mb-8">
-              <div className="w-8 h-8 bg-teal-600 rounded-lg flex items-center justify-center text-white">
-                <User className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900 leading-tight">
-                  {user.name}
-                </h2>
-                <p className="text-xs text-slate-500">{user.role}</p>
-              </div>
-            </div>
-            <nav className="space-y-1">
-              {navItems.map((item) => {
-                const isActive = location.pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    to={item.href}
-                    onClick={() => setSidebarOpen(false)}
-                    className={cn(
-                      "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors block",
-                      isActive
-                        ? "bg-teal-50 text-teal-700"
-                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                    )}
-                  >
-                    <item.icon className="w-4 h-4" />
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
-          </div>
-          <div className="p-6 border-t border-slate-200 mt-auto">
-            <button
-              onClick={handleSignOut}
-              className="flex items-center gap-3 w-full px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+      {/* Mobile Bottom Navigation */}
+      <nav
+        className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white border-t border-[#D4E4E1] flex items-center justify-around px-1 z-40"
+        aria-label="Mobile navigation"
+      >
+        {navItems.slice(0, 5).map((item) => {
+          const isActive =
+            location.pathname === item.href ||
+            (item.href !== "/settings" && location.pathname.startsWith(item.href + "/"));
+          return (
+            <Link
+              key={item.href}
+              to={item.href}
+              className={cn(
+                "flex flex-col items-center justify-center flex-1 h-full text-[11px] font-medium transition-colors px-1",
+                isActive ? "text-teal-700" : "text-slate-600 hover:text-teal-700"
+              )}
             >
-              <LogOut className="w-4 h-4" />
-              Sign Out
-            </button>
-          </div>
-        </div>
-      )}
+              <item.icon className="w-5 h-5 mb-0.5" />
+              <span className="truncate max-w-full">{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
 
-      {/* Emergency FAB on mobile */}
-      {isMobile && <EmergencyFAB />}
-
-      {children}
+      {/* Mobile Emergency FAB */}
+      {user.role === "student" && <EmergencyFAB />}
     </div>
   );
 }

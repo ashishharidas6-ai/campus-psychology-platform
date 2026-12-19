@@ -1,143 +1,89 @@
 import {
-  slots,
   bookings,
+  slots,
   messages,
   resources,
   documents,
-  onDutyRoster,
   users,
-  emergencyContacts,
-  type Slot,
+  onDutyRoster,
   type Booking,
-  type Message,
+  type Slot,
+  type MessageItem,
   type Resource,
-  type Document,
-  type OnDutyRoster,
+  type DocumentItem,
   type User,
 } from "@/data/sampleData";
-import { format, addDays } from "date-fns";
 
-// Simulated network delay
-const DELAY = 600;
+const delay = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function delay(ms: number = DELAY): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+export async function getBookings(): Promise<Booking[]> {
+  await delay();
+  return [...bookings];
 }
 
-// ============================================================
-// Slots
-// ============================================================
-
-export async function getSlots(date?: string): Promise<Slot[]> {
+export async function requestBooking(data: {
+  studentId: string;
+  studentName: string;
+  counselorId: string;
+  counselorName: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  note?: string;
+}): Promise<Booking> {
   await delay();
-  if (date) {
-    return slots.filter((s) => s.date === date);
+  const newBooking: Booking = {
+    id: `b-${Date.now()}`,
+    ...data,
+    status: "requested",
+  };
+  bookings.push(newBooking);
+  return newBooking;
+}
+
+export async function approveBooking(id: string): Promise<Booking> {
+  await delay();
+  const b = bookings.find((item) => item.id === id);
+  if (b) {
+    b.status = "approved";
   }
+  return b as Booking;
+}
+
+export async function declineBooking(id: string): Promise<Booking> {
+  await delay();
+  const b = bookings.find((item) => item.id === id);
+  if (b) {
+    b.status = "declined";
+  }
+  return b as Booking;
+}
+
+export async function getSlots(): Promise<Slot[]> {
+  await delay();
   return [...slots];
 }
 
-export async function requestBooking(
-  slotId: string,
-  note?: string
-): Promise<Booking> {
+export async function getMessages(): Promise<MessageItem[]> {
   await delay();
-  const slot = slots.find((s) => s.id === slotId);
-  if (!slot || slot.status !== "available") {
-    throw new Error("Slot not available");
-  }
-
-  // Update slot status
-  slot.status = "requested";
-
-  const booking: Booking = {
-    id: `booking-${Date.now()}`,
-    studentId: "user-1",
-    studentName: "Arjun Mehta",
-    counselorId: slot.counselorId,
-    counselorName: slot.counselorName,
-    date: slot.date,
-    startTime: slot.startTime,
-    endTime: slot.endTime,
-    status: "requested",
-    note,
-    createdAt: format(new Date(), "yyyy-MM-dd HH:mm"),
-  };
-
-  // In a real app, this would be persisted
-  return booking;
+  return [...messages];
 }
 
-export async function approveBooking(bookingId: string): Promise<Booking> {
+export async function sendMessage(data: {
+  senderId: string;
+  senderName: string;
+  recipientId: string;
+  text: string;
+}): Promise<MessageItem> {
   await delay();
-  const booking = bookings.find((b) => b.id === bookingId);
-  if (!booking) throw new Error("Booking not found");
-  booking.status = "approved";
-  return { ...booking };
-}
-
-export async function declineBooking(
-  bookingId: string,
-  reason?: string
-): Promise<Booking> {
-  await delay();
-  const booking = bookings.find((b) => b.id === bookingId);
-  if (!booking) throw new Error("Booking not found");
-  booking.status = "declined";
-  return { ...booking };
-}
-
-export async function cancelBooking(bookingId: string): Promise<Booking> {
-  await delay();
-  const booking = bookings.find((b) => b.id === bookingId);
-  if (!booking) throw new Error("Booking not found");
-  booking.status = "cancelled";
-  return { ...booking };
-}
-
-// ============================================================
-// Messages
-// ============================================================
-
-export async function getMessages(
-  conversationId: string
-): Promise<Message[]> {
-  await delay();
-  return messages.filter((m) => m.conversationId === conversationId);
-}
-
-export async function sendMessage(
-  conversationId: string,
-  text: string,
-  senderId: string,
-  senderName: string,
-  senderRole: "student" | "counselor" | "admin"
-): Promise<Message> {
-  await delay();
-  const message: Message = {
-    id: `msg-${Date.now()}`,
-    conversationId,
-    senderId,
-    senderName,
-    senderRole,
-    text,
-    timestamp: format(new Date(), "yyyy-MM-dd'T'HH:mm:ss"),
+  const msg: MessageItem = {
+    id: `m-${Date.now()}`,
+    ...data,
+    timestamp: new Date().toISOString().replace("T", " ").substring(0, 16),
     read: false,
   };
-  return message;
-}
-
-export async function markAsRead(messageId: string): Promise<void> {
-  await delay();
-  // Stub
-}
-
-// ============================================================
-// Resources
-// ============================================================
-
-export async function getResources(): Promise<Resource[]> {
-  await delay();
-  return resources.filter((r) => r.isPublished);
+  messages.push(msg);
+  return msg;
 }
 
 export async function getAllResources(): Promise<Resource[]> {
@@ -145,92 +91,58 @@ export async function getAllResources(): Promise<Resource[]> {
   return [...resources];
 }
 
-export async function toggleResourcePublish(
-  id: string
-): Promise<Resource> {
+export async function toggleResourcePublish(id: string): Promise<Resource> {
   await delay();
-  const resource = resources.find((r) => r.id === id);
-  if (!resource) throw new Error("Resource not found");
-  resource.isPublished = !resource.isPublished;
-  return { ...resource };
-}
-
-// ============================================================
-// Documents
-// ============================================================
-
-export async function uploadDocument(
-  file: File,
-  studentId: string
-): Promise<Document> {
-  await delay(1000); // Simulate upload time
-  if (file.size > 10 * 1024 * 1024) {
-    throw new Error("File size exceeds 10 MB limit");
+  const res = resources.find((r) => r.id === id);
+  if (res) {
+    res.isPublished = !res.isPublished;
   }
-  if (file.type !== "application/pdf") {
-    throw new Error("Only PDF files are allowed");
-  }
-
-  const document: Document = {
-    id: `doc-${Date.now()}`,
-    studentId,
-    studentName: "Arjun Mehta",
-    fileName: file.name,
-    fileSize: file.size,
-    fileType: file.type,
-    uploadedAt: format(new Date(), "yyyy-MM-dd HH:mm"),
-    status: "pending",
-  };
-  return document;
+  return res as Resource;
 }
-
-export async function getDocuments(): Promise<Document[]> {
-  await delay();
-  return [...documents];
-}
-
-// ============================================================
-// Users & Admin
-// ============================================================
 
 export async function getUsers(): Promise<User[]> {
   await delay();
   return [...users];
 }
 
-export async function getOnDutyRoster(): Promise<OnDutyRoster[]> {
+export async function inviteCounselor(name: string, email: string): Promise<User> {
   await delay();
-  return [...onDutyRoster];
-}
-
-export async function updateOnDutyRoster(
-  roster: OnDutyRoster[]
-): Promise<OnDutyRoster[]> {
-  await delay();
-  return [...roster];
-}
-
-export async function inviteCounselor(
-  name: string,
-  email: string
-): Promise<User> {
-  await delay();
-  const counselor: User = {
+  const newUser: User = {
     id: `user-${Date.now()}`,
     name,
     email,
     role: "counselor",
-    college: "Springfield College",
-    employeeId: `EMP-${Date.now()}`,
+    department: "Clinical Counseling",
   };
-  return counselor;
+  users.push(newUser);
+  return newUser;
 }
 
-// ============================================================
-// Emergency
-// ============================================================
-
-export async function getEmergencyContacts() {
+export async function getDocuments(): Promise<DocumentItem[]> {
   await delay();
-  return emergencyContacts;
+  return [...documents];
+}
+
+export async function uploadDocument(file: File, studentId: string): Promise<DocumentItem> {
+  await delay();
+  const newDoc: DocumentItem = {
+    id: `doc-${Date.now()}`,
+    studentName: studentId === "user-1" ? "Arjun Mehta" : "Student",
+    fileName: file.name,
+    uploadedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
+    status: "pending",
+    extractedFields: {
+      diagnosis: "General Wellness / Consultation",
+      recommendedRestDays: "2 Days",
+      doctorName: "Dr. Medical Officer",
+      issueDate: new Date().toISOString().split("T")[0],
+    },
+  };
+  documents.push(newDoc);
+  return newDoc;
+}
+
+export async function getOnDutyRoster() {
+  await delay();
+  return [...onDutyRoster];
 }
