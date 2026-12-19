@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { HeartHandshake, Shield, Calendar, BookOpen, UserCheck, ArrowRight, Lock, Mail } from "lucide-react";
+import { HeartHandshake, Shield, Calendar, BookOpen, UserCheck, ArrowRight, Lock, Mail, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,7 @@ export default function Landing() {
     } else {
       setEmail("admin@springfield.edu");
     }
-    setPassword("••••••••");
+    setPassword("password123");
     setLoginModalOpen(true);
   };
 
@@ -49,7 +49,13 @@ export default function Landing() {
       } else {
         navigate("/admin");
       }
-    }, 500);
+    }, 400);
+  };
+
+  const demoCredentials = {
+    student: { email: "student@springfield.edu", password: "password123" },
+    counselor: { email: "sarah.johnson@springfield.edu", password: "password123" },
+    admin: { email: "admin@springfield.edu", password: "password123" },
   };
 
   return (
@@ -220,6 +226,22 @@ export default function Landing() {
                 {loading ? "Signing in..." : "Sign In"}
               </Button>
             </div>
+
+            {/* Demo Credentials Comment Box */}
+            {selectedPortal && (
+              <div className="mt-4 p-3.5 bg-[#EEF5F4] border border-[#D4E4E1] rounded-xl text-xs text-slate-700 space-y-1">
+                <div className="font-semibold text-teal-900 flex items-center gap-1.5">
+                  <Info className="w-3.5 h-3.5 text-teal-700" />
+                  <span>Demo Credentials (Testing Purposes):</span>
+                </div>
+                <p>
+                  <strong className="text-slate-900">Email:</strong> {demoCredentials[selectedPortal].email}
+                </p>
+                <p>
+                  <strong className="text-slate-900">Password:</strong> {demoCredentials[selectedPortal].password}
+                </p>
+              </div>
+            )}
           </form>
         </DialogContent>
       </Dialog>
