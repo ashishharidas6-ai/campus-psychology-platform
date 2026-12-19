@@ -1,18 +1,55 @@
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { HeartHandshake, Shield, Calendar, BookOpen, UserCheck, ArrowRight } from "lucide-react";
+import { HeartHandshake, Shield, Calendar, BookOpen, UserCheck, ArrowRight, Lock, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { EmergencyHeader } from "@/components/EmergencyHeader";
 import { setRole } from "@/lib/auth";
 import { toast } from "sonner";
 
 export default function Landing() {
   const navigate = useNavigate();
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [selectedPortal, setSelectedPortal] = useState<"student" | "counselor" | "admin" | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleSelectRole = (role: "student" | "counselor" | "admin", path: string) => {
-    setRole(role);
-    toast.success(`Switched to ${role} portal`);
-    navigate(path);
+  const openLogin = (portal: "student" | "counselor" | "admin") => {
+    setSelectedPortal(portal);
+    if (portal === "student") {
+      setEmail("student@springfield.edu");
+    } else if (portal === "counselor") {
+      setEmail("sarah.johnson@springfield.edu");
+    } else {
+      setEmail("admin@springfield.edu");
+    }
+    setPassword("••••••••");
+    setLoginModalOpen(true);
+  };
+
+  const handleLoginSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPortal) return;
+    setLoading(true);
+
+    setTimeout(() => {
+      setRole(selectedPortal);
+      toast.success(`Successfully signed in as ${selectedPortal}`);
+      setLoading(false);
+      setLoginModalOpen(false);
+
+      if (selectedPortal === "student") {
+        navigate("/student/dashboard");
+      } else if (selectedPortal === "counselor") {
+        navigate("/counselor/dashboard");
+      } else {
+        navigate("/admin");
+      }
+    }, 500);
   };
 
   return (
@@ -52,7 +89,7 @@ export default function Landing() {
           </p>
         </div>
 
-        {/* Portal Switcher Cards */}
+        {/* Portal Switcher & Login Cards */}
         <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-6 pt-6 text-left">
           <Card className="rounded-3xl border-[#D4E4E1] hover:border-teal-600 transition-all shadow-sm bg-[#EEF5F4]/40 flex flex-col justify-between">
             <CardHeader>
@@ -66,10 +103,10 @@ export default function Landing() {
             </CardHeader>
             <CardContent>
               <Button
-                onClick={() => handleSelectRole("student", "/student/dashboard")}
-                className="w-full bg-teal-700 hover:bg-teal-800 text-white rounded-xl gap-2 font-semibold"
+                onClick={() => openLogin("student")}
+                className="w-full bg-teal-700 hover:bg-teal-800 text-white rounded-xl gap-2 font-semibold shadow-sm"
               >
-                <span>Enter Student Portal</span>
+                <span>Student Login</span>
                 <ArrowRight className="w-4 h-4" />
               </Button>
             </CardContent>
@@ -87,10 +124,10 @@ export default function Landing() {
             </CardHeader>
             <CardContent>
               <Button
-                onClick={() => handleSelectRole("counselor", "/counselor/dashboard")}
-                className="w-full bg-[#1B2F3A] hover:bg-slate-800 text-white rounded-xl gap-2 font-semibold"
+                onClick={() => openLogin("counselor")}
+                className="w-full bg-[#1B2F3A] hover:bg-slate-800 text-white rounded-xl gap-2 font-semibold shadow-sm"
               >
-                <span>Enter Counselor Portal</span>
+                <span>Counselor Login</span>
                 <ArrowRight className="w-4 h-4" />
               </Button>
             </CardContent>
@@ -108,16 +145,84 @@ export default function Landing() {
             </CardHeader>
             <CardContent>
               <Button
-                onClick={() => handleSelectRole("admin", "/admin")}
-                className="w-full bg-teal-800 hover:bg-teal-900 text-white rounded-xl gap-2 font-semibold"
+                onClick={() => openLogin("admin")}
+                className="w-full bg-teal-800 hover:bg-teal-900 text-white rounded-xl gap-2 font-semibold shadow-sm"
               >
-                <span>Enter Admin Console</span>
+                <span>Admin Login</span>
                 <ArrowRight className="w-4 h-4" />
               </Button>
             </CardContent>
           </Card>
         </div>
       </section>
+
+      {/* Login Dialog */}
+      <Dialog open={loginModalOpen} onOpenChange={setLoginModalOpen}>
+        <DialogContent className="sm:max-w-md bg-white rounded-2xl border-[#D4E4E1] p-6">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-heading font-bold text-[#1B2F3A] capitalize">
+              {selectedPortal} Login
+            </DialogTitle>
+            <DialogDescription className="text-slate-600 text-sm">
+              Enter your Springfield College credentials to securely access your portal.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleLoginSubmit} className="space-y-4 mt-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="login-email" className="text-xs font-semibold text-slate-700">
+                Campus Email or ID
+              </Label>
+              <div className="relative">
+                <Mail className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
+                <Input
+                  id="login-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="pl-9 bg-slate-50 border-[#D4E4E1] rounded-xl text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="login-password" className="text-xs font-semibold text-slate-700">
+                Password
+              </Label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
+                <Input
+                  id="login-password"
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="pl-9 bg-slate-50 border-[#D4E4E1] rounded-xl text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setLoginModalOpen(false)}
+                className="border-[#D4E4E1] rounded-xl text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={loading}
+                className="bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-semibold px-5"
+              >
+                {loading ? "Signing in..." : "Sign In"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <footer className="border-t border-[#D4E4E1] py-6 px-6 text-center text-xs text-slate-500">
         Springfield College Campus Psychology Consultation Platform • All times in IST
