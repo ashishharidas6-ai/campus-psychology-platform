@@ -11,7 +11,7 @@ import {
   Upload,
   FileCheck,
   LogOut,
-  HeartHandshake,
+  Brain,
 } from "lucide-react";
 import { EmergencyFAB } from "./EmergencyFAB";
 import { EmergencyHeader } from "./EmergencyHeader";
@@ -61,7 +61,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#EEF5F4] border-r border-[#D4E4E1] z-30">
         <div className="p-6 flex items-center gap-3 border-b border-[#D4E4E1]">
           <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
-            <HeartHandshake className="w-5 h-5" />
+            <Brain className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <p className="font-heading font-semibold text-base text-[#1B2F3A] truncate">
@@ -119,7 +119,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Top Header */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#D4E4E1] px-4 md:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2 md:hidden">
-            <HeartHandshake className="w-5 h-5 text-teal-700" />
+            <Brain className="w-5 h-5 text-teal-700" />
             <span className="font-heading font-semibold text-base text-[#1B2F3A]">
               Campus Care
             </span>

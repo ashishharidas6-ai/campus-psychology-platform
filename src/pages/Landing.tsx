@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { HeartHandshake, Shield, Calendar, BookOpen, UserCheck, ArrowRight, Lock, Mail, Info } from "lucide-react";
+import { Brain, Shield, Calendar, BookOpen, UserCheck, ArrowRight, Lock, Mail, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -64,7 +64,7 @@ export default function Landing() {
       <header className="border-b border-[#D4E4E1] px-4 md:px-12 h-20 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-teal-700 text-white flex items-center justify-center shadow-sm">
-            <HeartHandshake className="w-6 h-6" />
+            <Brain className="w-6 h-6" />
           </div>
           <div>
             <span className="font-heading font-bold text-lg text-[#1B2F3A] block">

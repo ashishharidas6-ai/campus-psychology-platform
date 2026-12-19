@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Phone, ShieldAlert, HeartHandshake, CheckCircle2, ArrowLeft } from "lucide-react";
+import { Phone, ShieldAlert, Brain, CheckCircle2, ArrowLeft } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
