@@ -1,21 +1,39 @@
 import { useState } from "react";
-import { User, Shield, Bell, Moon, Sun, LogOut } from "lucide-react";
+import { Bell, LogOut, KeyRound } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { getCurrentUser, signOut } from "@/lib/auth";
+import { Input } from "@/components/ui/input";
+import { FormField } from "@/components/FormField";
+import { changePassword, getCurrentUser, signOut } from "@/lib/auth";
 import { toast } from "sonner";
 
 export default function Settings() {
   const user = getCurrentUser();
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState(true);
-  const [darkMode, setDarkMode] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [changingPw, setChangingPw] = useState(false);
 
-  const handleSave = () => {
+  const handleSavePreferences = () => {
     toast.success("Preferences updated successfully");
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user.id) return;
+    setChangingPw(true);
+    try {
+      await changePassword(user.id, newPassword);
+      setNewPassword("");
+      toast.success("Password updated successfully");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update password");
+    } finally {
+      setChangingPw(false);
+    }
   };
 
   const handleSignOut = () => {
@@ -31,7 +49,7 @@ export default function Settings() {
           Settings & Preferences
         </h1>
         <p className="text-slate-600 text-sm mt-1">
-          Manage your account profile and notification preferences.
+          Manage your account profile, password, and notification preferences.
         </p>
       </div>
 
@@ -42,7 +60,7 @@ export default function Settings() {
             User Profile
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Springfield College account details
+            Campus Psychology Consultation Platform account details
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -71,6 +89,42 @@ export default function Settings() {
         </CardContent>
       </Card>
 
+      {/* Change Password */}
+      <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+        <CardHeader>
+          <CardTitle className="text-lg font-heading text-[#1B2F3A]">
+            Security
+          </CardTitle>
+          <CardDescription className="text-slate-600 text-sm">
+            Update your account password (hashed with PBKDF2 + per-user salt)
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleChangePassword} className="flex flex-col sm:flex-row gap-3 items-end">
+            <div className="flex-1 w-full">
+              <FormField label="New Password (min 8 characters)" id="new-password" required>
+                <Input
+                  id="new-password"
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="bg-white border-[#D4E4E1] rounded-xl"
+                />
+              </FormField>
+            </div>
+            <Button
+              type="submit"
+              disabled={changingPw || newPassword.length < 8}
+              className="bg-teal-700 hover:bg-teal-800 text-white rounded-xl"
+            >
+              <KeyRound className="w-4 h-4 mr-2" />
+              {changingPw ? "Updating..." : "Update Password"}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+
       {/* Preferences */}
       <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
         <CardHeader>
@@ -78,7 +132,7 @@ export default function Settings() {
             Preferences
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Configure notifications and display options
+            Configure notifications
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -99,29 +153,9 @@ export default function Settings() {
             />
           </div>
 
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              {darkMode ? <Moon className="w-5 h-5 text-teal-700" /> : <Sun className="w-5 h-5 text-teal-700" />}
-              <div>
-                <Label htmlFor="dark-mode" className="font-medium text-[#1B2F3A] text-sm">
-                  High Contrast / Dark Mode (Demo)
-                </Label>
-                <p className="text-xs text-slate-600">Toggle website color theme</p>
-              </div>
-            </div>
-            <Switch
-              id="dark-mode"
-              checked={darkMode}
-              onCheckedChange={(checked) => {
-                setDarkMode(checked);
-                toast.info("Theme preference updated");
-              }}
-            />
-          </div>
-
           <div className="flex justify-end pt-2">
             <Button
-              onClick={handleSave}
+              onClick={handleSavePreferences}
               className="bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
             >
               Save Preferences

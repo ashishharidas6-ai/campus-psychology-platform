@@ -1,0 +1,230 @@
+import { buildSeedData, type SeedDataBundle } from "@/data/sampleData";
+import { clearAllPdfFiles } from "@/lib/files";
+
+export type CollectionName = keyof SeedDataBundle;
+
+const PREFIX = "campus_care_v2_";
+const SCHEMA_VERSION_KEY = `${PREFIX}schema_version`;
+const TX_VERSION_KEY = `${PREFIX}tx_version`;
+const CURRENT_SCHEMA_VERSION = 2;
+const MAX_JSON_BYTES = 4 * 1024 * 1024; // 4 MB
+
+export class StoreConflictError extends Error {
+  constructor(message = "Data was updated in another tab. Please try again.") {
+    super(message);
+    this.name = "Conflict";
+  }
+}
+
+export class StoreQuotaError extends Error {
+  constructor(message = "Browser storage limit (4 MB) exceeded.") {
+    super(message);
+    this.name = "Validation";
+  }
+}
+
+const memoryFallback = new Map<string, string>();
+let seedingPromise: Promise<void> | null = null;
+let reseededNotice = false;
+
+function getStorageItem(key: string): string | null {
+  if (typeof window !== "undefined" && window.localStorage) {
+    return window.localStorage.getItem(key);
+  }
+  return memoryFallback.get(key) ?? null;
+}
+
+function setStorageItem(key: string, value: string): void {
+  if (typeof window !== "undefined" && window.localStorage) {
+    window.localStorage.setItem(key, value);
+  } else {
+    memoryFallback.set(key, value);
+  }
+}
+
+function removeStorageItem(key: string): void {
+  if (typeof window !== "undefined" && window.localStorage) {
+    window.localStorage.removeItem(key);
+  } else {
+    memoryFallback.delete(key);
+  }
+}
+
+function getTxVersion(): number {
+  const raw = getStorageItem(TX_VERSION_KEY);
+  return raw ? parseInt(raw, 10) || 0 : 0;
+}
+
+let channel: BroadcastChannel | null = null;
+function getChannel(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === "undefined") return null;
+  if (!channel) {
+    channel = new BroadcastChannel("campus_care");
+  }
+  return channel;
+}
+
+export function subscribeToStore(listener: (collections: CollectionName[]) => void): () => void {
+  const bc = getChannel();
+  const onBroadcast = (event: MessageEvent) => {
+    if (event.data?.type === "store_updated" && Array.isArray(event.data.collections)) {
+      listener(event.data.collections);
+    }
+  };
+  const onLocal = (event: Event) => {
+    const custom = event as CustomEvent<{ collections: CollectionName[] }>;
+    if (custom.detail?.collections) {
+      listener(custom.detail.collections);
+    }
+  };
+
+  bc?.addEventListener("message", onBroadcast);
+  if (typeof window !== "undefined") {
+    window.addEventListener("campus_care_store_updated", onLocal);
+  }
+
+  return () => {
+    bc?.removeEventListener("message", onBroadcast);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("campus_care_store_updated", onLocal);
+    }
+  };
+}
+
+function broadcastUpdate(collections: CollectionName[]): void {
+  getChannel()?.postMessage({ type: "store_updated", collections });
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("campus_care_store_updated", { detail: { collections } })
+    );
+  }
+}
+
+export function consumeReseededNotice(): boolean {
+  const val = reseededNotice;
+  reseededNotice = false;
+  return val;
+}
+
+async function runMigrationsIfNeeded(): Promise<void> {
+  const rawVersion = getStorageItem(SCHEMA_VERSION_KEY);
+  const storedVersion = rawVersion ? parseInt(rawVersion, 10) : 0;
+
+  if (storedVersion === CURRENT_SCHEMA_VERSION && getStorageItem(`${PREFIX}users`)) {
+    return;
+  }
+
+  if (storedVersion > 0 && storedVersion < CURRENT_SCHEMA_VERSION) {
+    // Ordered migration hook for future versions; preserve existing keys where possible.
+    setStorageItem(SCHEMA_VERSION_KEY, String(CURRENT_SCHEMA_VERSION));
+    return;
+  }
+
+  // Fresh seed
+  const hadPreviousSession =
+    typeof window !== "undefined" &&
+    window.sessionStorage &&
+    window.sessionStorage.getItem("campus_care_v2_session") !== null;
+
+  const seed = await buildSeedData();
+  const keys = Object.keys(seed) as CollectionName[];
+  for (const key of keys) {
+    setStorageItem(`${PREFIX}${key}`, JSON.stringify(seed[key]));
+  }
+  setStorageItem(SCHEMA_VERSION_KEY, String(CURRENT_SCHEMA_VERSION));
+  setStorageItem(TX_VERSION_KEY, "1");
+
+  if (hadPreviousSession) {
+    reseededNotice = true;
+  }
+}
+
+export async function ensureStoreReady(): Promise<void> {
+  if (!seedingPromise) {
+    seedingPromise = runMigrationsIfNeeded().finally(() => {
+      seedingPromise = null;
+    });
+  }
+  await seedingPromise;
+}
+
+export async function readCollection<K extends CollectionName>(
+  name: K
+): Promise<SeedDataBundle[K]> {
+  await ensureStoreReady();
+  const raw = getStorageItem(`${PREFIX}${name}`);
+  if (!raw) return [] as SeedDataBundle[K];
+  return JSON.parse(raw) as SeedDataBundle[K];
+}
+
+export async function withTransaction<K extends CollectionName, R>(
+  names: K[],
+  fn: (draft: Pick<SeedDataBundle, K>) => Promise<R> | R
+): Promise<R> {
+  await ensureStoreReady();
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const startVersion = getTxVersion();
+    const draft = {} as Pick<SeedDataBundle, K>;
+
+    for (const name of names) {
+      const raw = getStorageItem(`${PREFIX}${name}`);
+      draft[name] = (raw ? JSON.parse(raw) : []) as SeedDataBundle[K];
+    }
+
+    const result = await fn(draft);
+
+    // Check optimistic concurrency version
+    const currentVersion = getTxVersion();
+    if (currentVersion !== startVersion) {
+      if (attempt === 0) continue; // Retry once
+      throw new StoreConflictError();
+    }
+
+    // Quota guard (4 MB limit across written collections)
+    const serialized = {} as Record<K, string>;
+    let totalBytes = 0;
+    for (const name of names) {
+      const json = JSON.stringify(draft[name]);
+      serialized[name] = json;
+      totalBytes += json.length * 2; // UTF-16 estimate
+    }
+    if (totalBytes > MAX_JSON_BYTES) {
+      throw new StoreQuotaError();
+    }
+
+    // Commit
+    for (const name of names) {
+      setStorageItem(`${PREFIX}${name}`, serialized[name]);
+    }
+    setStorageItem(TX_VERSION_KEY, String(startVersion + 1));
+    broadcastUpdate(names);
+    return result;
+  }
+
+  throw new StoreConflictError();
+}
+
+export async function resetDemoStore(): Promise<void> {
+  const keys: CollectionName[] = [
+    "users",
+    "slots",
+    "bookings",
+    "notifications",
+    "conversations",
+    "messages",
+    "session_records",
+    "documents",
+    "resources",
+    "roster",
+    "audit",
+  ];
+  for (const key of keys) {
+    removeStorageItem(`${PREFIX}${key}`);
+  }
+  removeStorageItem(SCHEMA_VERSION_KEY);
+  removeStorageItem(TX_VERSION_KEY);
+  await clearAllPdfFiles();
+  await ensureStoreReady();
+  broadcastUpdate(keys);
+}

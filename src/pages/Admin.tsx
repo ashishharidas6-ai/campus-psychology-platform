@@ -1,102 +1,208 @@
-import { useState, useEffect } from "react";
-import { UserPlus, ShieldAlert, FileText, CheckCircle2 } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
+import { UserPlus, ShieldAlert, FileText, CheckCircle2, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { FormField } from "@/components/FormField";
-import { users, resources, onDutyRoster, type User, type Resource } from "@/data/sampleData";
-import { getUsers, getAllResources, inviteCounselor, toggleResourcePublish } from "@/lib/api";
+import { ConfirmationDialog } from "@/components/ConfirmationDialog";
+import {
+  getAdminSummary,
+  inviteCounselor,
+  listResources,
+  listRoster,
+  listUsers,
+  resetDemoData,
+  setResourcePublished,
+  setRosterEntry,
+} from "@/lib/api";
+import { getCurrentUser, signOut, type PublicUser } from "@/lib/auth";
+import { subscribeToStore } from "@/lib/store";
+import type { Resource, RosterEntry } from "@/data/sampleData";
 import { toast } from "sonner";
 
 export default function Admin() {
-  const [usersList, setUsersList] = useState<User[]>(users);
-  const [resourcesList, setResourcesList] = useState<Resource[]>(resources);
+  const user = getCurrentUser();
+  const navigate = useNavigate();
+
+  const [summary, setSummary] = useState<{
+    students: string;
+    counselors: string;
+    totalBookings: string;
+    publishedResources: string;
+    onDutyCount: string;
+  } | null>(null);
+  const [usersList, setUsersList] = useState<PublicUser[]>([]);
+  const [resourcesList, setResourcesList] = useState<Resource[]>([]);
+  const [rosterList, setRosterList] = useState<RosterEntry[]>([]);
+
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
+  const [invitePassword, setInvitePassword] = useState("");
   const [inviting, setInviting] = useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
 
-  useEffect(() => {
-    Promise.all([getUsers(), getAllResources()]).then(([uData, rData]) => {
+  const loadData = useCallback(async () => {
+    if (!user.id) return;
+    try {
+      const [sumData, uData, rData, rosterData] = await Promise.all([
+        getAdminSummary(user.id),
+        listUsers(user.id),
+        listResources(user.id),
+        listRoster(),
+      ]);
+      setSummary(sumData);
       setUsersList(uData);
       setResourcesList(rData);
+      setRosterList(rosterData);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load admin console");
+    }
+  }, [user.id]);
+
+  useEffect(() => {
+    loadData();
+    return subscribeToStore(() => {
+      loadData();
     });
-  }, []);
+  }, [loadData]);
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteName.trim() || !inviteEmail.trim()) {
-      toast.error("Please enter counselor name and email");
-      return;
-    }
-
+    if (!user.id) return;
     setInviting(true);
     try {
-      const newCounselor = await inviteCounselor(inviteName.trim(), inviteEmail.trim());
-      setUsersList((prev) => [...prev, newCounselor]);
+      await inviteCounselor(user.id, inviteName, inviteEmail, invitePassword);
       toast.success(`Counselor ${inviteName} invited successfully`);
       setInviteName("");
       setInviteEmail("");
-    } catch {
-      toast.error("Failed to invite counselor");
+      setInvitePassword("");
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to invite counselor");
     } finally {
       setInviting(false);
     }
   };
 
-  const handleTogglePublish = async (id: string) => {
+  const handleTogglePublish = async (res: Resource) => {
+    if (!user.id) return;
     try {
-      const updated = await toggleResourcePublish(id);
-      setResourcesList((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, isPublished: updated.isPublished } : r))
-      );
+      const updated = await setResourcePublished(user.id, res.id, !res.published);
       toast.success(
-        updated.isPublished ? "Resource published to students" : "Resource unpublished"
+        updated.published ? "Resource published to students" : "Resource unpublished"
       );
-    } catch {
-      toast.error("Failed to update resource status");
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update resource");
+    }
+  };
+
+  const handleToggleRoster = async (entry: RosterEntry) => {
+    if (!user.id) return;
+    try {
+      await setRosterEntry(user.id, entry.id, !entry.onDuty);
+      toast.success(
+        !entry.onDuty
+          ? `${entry.name} is now on duty`
+          : `${entry.name} removed from active duty`
+      );
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update roster");
+    }
+  };
+
+  const handleResetDemo = async () => {
+    if (!user.id) return;
+    try {
+      await resetDemoData(user.id);
+      signOut();
+      toast.success("Demo data reset to defaults");
+      navigate("/");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to reset demo data");
     }
   };
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl md:text-3xl font-heading font-bold text-[#1B2F3A]">
-          Admin Console
-        </h1>
-        <p className="text-slate-600 text-sm mt-1">
-          Manage campus mental health roster, invite counselors, and review resources.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl md:text-3xl font-heading font-bold text-[#1B2F3A]">
+            Admin Console
+          </h1>
+          <p className="text-slate-600 text-sm mt-1">
+            Manage on-duty roster, invite counselors, moderate resources, and reset demo data.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          onClick={() => setResetDialogOpen(true)}
+          className="border-rose-200 text-rose-700 hover:bg-rose-50 rounded-xl self-start"
+        >
+          <RotateCcw className="w-4 h-4 mr-2" />
+          Reset Demo Data
+        </Button>
       </div>
 
-      {/* Roster & Emergency On-Duty */}
+      {/* Privacy-Preserving Summary Cards (< 5 threshold) */}
+      {summary && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+          {[
+            { label: "Students", value: summary.students },
+            { label: "Counselors", value: summary.counselors },
+            { label: "Bookings", value: summary.totalBookings },
+            { label: "Published Guides", value: summary.publishedResources },
+            { label: "On-Duty Staff", value: summary.onDutyCount },
+          ].map((stat) => (
+            <Card key={stat.label} className="rounded-2xl border-[#D4E4E1] shadow-sm">
+              <CardContent className="p-4">
+                <p className="text-xs text-slate-500 font-medium">{stat.label}</p>
+                <p className="text-lg font-heading font-bold text-[#1B2F3A] mt-1">
+                  {stat.value}
+                </p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* On-Duty Roster */}
       <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
         <CardHeader>
           <CardTitle className="text-lg font-heading text-[#1B2F3A]">
-            Campus Emergency Roster (Today)
+            On-Duty Emergency Roster
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Current on-duty counselor and security helpline contacts
+            Toggle counselors on duty; Emergency Help reads live from this roster.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
-            {onDutyRoster.map((item) => (
+            {rosterList.map((item) => (
               <div
                 key={item.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-[#D4E4E1] bg-[#EEF5F4]/40"
+                className="flex items-center justify-between gap-3 p-4 rounded-xl border border-[#D4E4E1] bg-[#EEF5F4]/40"
               >
                 <div>
                   <div className="flex items-center gap-2">
                     <ShieldAlert className="w-4 h-4 text-teal-700" />
-                    <span className="font-semibold text-[#1B2F3A]">{item.counselorName}</span>
+                    <span className="font-semibold text-[#1B2F3A]">{item.name}</span>
                   </div>
-                  <p className="text-xs text-slate-600 mt-1">
-                    {item.email} • {item.phone}
-                  </p>
+                  <p className="text-xs text-slate-600 mt-1">{item.phone}</p>
                 </div>
-                <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
-                  {item.date}
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-medium text-slate-600">
+                    {item.onDuty ? "On Duty" : "Off Duty"}
+                  </span>
+                  <Switch
+                    checked={item.onDuty}
+                    onCheckedChange={() => handleToggleRoster(item)}
+                    aria-label={`Toggle on-duty status for ${item.name}`}
+                  />
+                </div>
               </div>
             ))}
           </div>
@@ -110,28 +216,38 @@ export default function Admin() {
             Invite Counselor
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Add a new licensed counselor to Springfield College roster
+            Set the counselor's initial password directly (stored hashed with a per-user salt).
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleInvite} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <FormField label="Counselor Name" id="counselor-name" required>
                 <Input
                   id="counselor-name"
                   value={inviteName}
                   onChange={(e) => setInviteName(e.target.value)}
-                  placeholder="Dr. Jane Doe"
+                  placeholder="Dr. Sample Name"
                   className="bg-white border-[#D4E4E1] rounded-xl"
                 />
               </FormField>
-              <FormField label="College Email" id="counselor-email" required>
+              <FormField label="Campus Email" id="counselor-email" required>
                 <Input
                   id="counselor-email"
                   type="email"
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="jane.doe@college.edu"
+                  placeholder="counselor@springfield.edu"
+                  className="bg-white border-[#D4E4E1] rounded-xl"
+                />
+              </FormField>
+              <FormField label="Initial Password (min 8 chars)" id="counselor-password" required>
+                <Input
+                  id="counselor-password"
+                  type="password"
+                  value={invitePassword}
+                  onChange={(e) => setInvitePassword(e.target.value)}
+                  placeholder="••••••••"
                   className="bg-white border-[#D4E4E1] rounded-xl"
                 />
               </FormField>
@@ -143,7 +259,7 @@ export default function Admin() {
                 className="bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
               >
                 <UserPlus className="w-4 h-4 mr-2" />
-                {inviting ? "Sending Invite..." : "Send Invite"}
+                {inviting ? "Creating Account..." : "Invite Counselor"}
               </Button>
             </div>
           </form>
@@ -157,7 +273,7 @@ export default function Admin() {
             Resource Moderation ({resourcesList.length})
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Review and publish or unpublish student wellness guides
+            Publish or unpublish student wellness guides
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -173,26 +289,26 @@ export default function Admin() {
                     <span className="font-semibold text-[#1B2F3A]">{res.title}</span>
                     <span
                       className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
-                        res.isPublished
+                        res.published
                           ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                           : "bg-slate-100 text-slate-600 border border-slate-200"
                       }`}
                     >
-                      {res.isPublished ? "Published" : "Draft"}
+                      {res.published ? "Published" : "Draft"}
                     </span>
                   </div>
                   <p className="text-xs text-slate-600">
-                    {res.category} • Reviewed on {res.lastReviewed} • {res.downloads} downloads
+                    {res.category} • Last reviewed: {res.lastReviewedAt}
                   </p>
                 </div>
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => handleTogglePublish(res.id)}
+                  onClick={() => handleTogglePublish(res)}
                   className="border-[#D4E4E1] text-[#1B2F3A] rounded-lg"
                 >
                   <CheckCircle2 className="w-4 h-4 mr-1.5 text-teal-700" />
-                  {res.isPublished ? "Unpublish" : "Publish"}
+                  {res.published ? "Unpublish" : "Publish"}
                 </Button>
               </div>
             ))}
@@ -200,14 +316,14 @@ export default function Admin() {
         </CardContent>
       </Card>
 
-      {/* All Users Roster */}
+      {/* Registered Users */}
       <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
         <CardHeader>
           <CardTitle className="text-lg font-heading text-[#1B2F3A]">
             Registered Users ({usersList.length})
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Complete list of students, counselors, and admins
+            Active sample accounts (password hashes are never exposed)
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -226,6 +342,17 @@ export default function Admin() {
           </div>
         </CardContent>
       </Card>
+
+      <ConfirmationDialog
+        open={resetDialogOpen}
+        onOpenChange={setResetDialogOpen}
+        title="Reset Demo Data?"
+        description="This will restore all seed users, slots, bookings, and resources, delete uploaded PDFs, and sign you out."
+        confirmLabel="Reset Everything"
+        cancelLabel="Cancel"
+        variant="destructive"
+        onConfirm={handleResetDemo}
+      />
     </div>
   );
 }

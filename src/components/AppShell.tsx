@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -12,11 +12,16 @@ import {
   FileCheck,
   LogOut,
   Brain,
+  FileText,
 } from "lucide-react";
 import { EmergencyFAB } from "./EmergencyFAB";
 import { EmergencyHeader } from "./EmergencyHeader";
+import { DemoBanner } from "./DemoBanner";
+import { NotificationBell } from "./NotificationBell";
 import { getCurrentUser, signOut, type UserRole } from "@/lib/auth";
+import { consumeReseededNotice } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 interface NavItem {
   label: string;
@@ -33,6 +38,8 @@ const NAV_ITEMS: NavItem[] = [
 
   { label: "Dashboard", href: "/counselor/dashboard", icon: LayoutDashboard, roles: ["counselor"] },
   { label: "Availability", href: "/counselor/availability", icon: Calendar, roles: ["counselor"] },
+  { label: "Messages", href: "/counselor/messages", icon: MessageCircle, roles: ["counselor"] },
+  { label: "Session Notes", href: "/counselor/session", icon: FileText, roles: ["counselor"] },
   { label: "Upload Doc", href: "/counselor/documents/upload", icon: Upload, roles: ["counselor"] },
   { label: "Review Doc", href: "/counselor/documents/review", icon: FileCheck, roles: ["counselor"] },
 
@@ -47,6 +54,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const [, setRefresh] = useState(0);
 
+  useEffect(() => {
+    if (consumeReseededNotice()) {
+      toast.info("Demo data was reset to defaults.");
+    }
+  }, []);
+
   const navItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
 
   const handleSignOut = () => {
@@ -56,23 +69,106 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-white text-[#1B2F3A] flex flex-col md:flex-row">
-      {/* Desktop Left Side Navigation */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#EEF5F4] border-r border-[#D4E4E1] z-30">
-        <div className="p-6 flex items-center gap-3 border-b border-[#D4E4E1]">
-          <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
-            <Brain className="w-5 h-5" />
+    <div className="min-h-screen bg-white text-[#1B2F3A] flex flex-col">
+      <DemoBanner />
+      <div className="flex-1 flex flex-col md:flex-row">
+        {/* Desktop Left Side Navigation */}
+        <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:top-[33px] md:bottom-0 bg-[#EEF5F4] border-r border-[#D4E4E1] z-30">
+          <div className="p-6 flex items-center gap-3 border-b border-[#D4E4E1]">
+            <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
+              <Brain className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-heading font-semibold text-sm text-[#1B2F3A] leading-tight">
+                Campus Psychology Consultation Platform
+              </p>
+              <p className="text-xs text-slate-600 capitalize mt-0.5">{user.role} portal</p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="font-heading font-semibold text-base text-[#1B2F3A] truncate">
-              Campus Care
-            </p>
-            <p className="text-xs text-slate-600 capitalize">{user.role} portal</p>
+
+          <nav className="flex-1 p-4 space-y-1 overflow-y-auto" aria-label="Main navigation">
+            {navItems.map((item) => {
+              const isActive =
+                location.pathname === item.href ||
+                (item.href !== "/settings" && location.pathname.startsWith(item.href + "/"));
+              return (
+                <Link
+                  key={item.href}
+                  to={item.href}
+                  className={cn(
+                    "flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors",
+                    isActive
+                      ? "bg-teal-700 text-white shadow-sm"
+                      : "text-[#1B2F3A] hover:bg-white/80"
+                  )}
+                >
+                  <item.icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="p-4 border-t border-[#D4E4E1] space-y-3">
+            <div className="flex items-center gap-3 px-2">
+              <div className="w-8 h-8 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shrink-0">
+                <User className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-[#1B2F3A] truncate">{user.name}</p>
+                <p className="text-xs text-slate-600 truncate">{user.email}</p>
+              </div>
+            </div>
+            <button
+              onClick={handleSignOut}
+              className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50 rounded-xl transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sign out</span>
+            </button>
           </div>
+        </aside>
+
+        {/* Main Content Area */}
+        <div className="flex-1 md:pl-64 flex flex-col min-h-full">
+          {/* Top Header */}
+          <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#D4E4E1] px-4 md:px-8 h-16 flex items-center justify-between">
+            <div className="flex items-center gap-2 md:hidden min-w-0">
+              <Brain className="w-5 h-5 text-teal-700 shrink-0" />
+              <span className="font-heading font-semibold text-sm text-[#1B2F3A] truncate">
+                Campus Psychology Platform
+              </span>
+            </div>
+            <div className="hidden md:block text-sm text-slate-600">
+              All times displayed in <span className="font-medium text-[#1B2F3A]">IST (Asia/Kolkata)</span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <NotificationBell />
+              <div className="hidden md:block">
+                {user.role === "student" && <EmergencyHeader />}
+              </div>
+              <Link
+                to="/settings"
+                className="md:hidden p-2 rounded-lg text-[#1B2F3A] hover:bg-[#EEF5F4]"
+                aria-label="Settings"
+              >
+                <Settings className="w-5 h-5" />
+              </Link>
+            </div>
+          </header>
+
+          <main className="flex-1 p-4 md:p-8 pb-24 md:pb-10 max-w-6xl w-full mx-auto space-y-6">
+            {children}
+          </main>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1 overflow-y-auto" aria-label="Main navigation">
-          {navItems.map((item) => {
+        {/* Mobile Bottom Navigation */}
+        <nav
+          className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white border-t border-[#D4E4E1] flex items-center justify-around px-1 z-40"
+          aria-label="Mobile navigation"
+        >
+          {navItems.slice(0, 5).map((item) => {
             const isActive =
               location.pathname === item.href ||
               (item.href !== "/settings" && location.pathname.startsWith(item.href + "/"));
@@ -81,99 +177,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 to={item.href}
                 className={cn(
-                  "flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors",
-                  isActive
-                    ? "bg-teal-700 text-white shadow-sm"
-                    : "text-[#1B2F3A] hover:bg-white/80"
+                  "flex flex-col items-center justify-center flex-1 h-full text-[11px] font-medium transition-colors px-1",
+                  isActive ? "text-teal-700" : "text-slate-600 hover:text-teal-700"
                 )}
               >
-                <item.icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
+                <item.icon className="w-5 h-5 mb-0.5" />
+                <span className="truncate max-w-full">{item.label}</span>
               </Link>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-[#D4E4E1] space-y-3">
-          <div className="flex items-center gap-3 px-2">
-            <div className="w-8 h-8 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shrink-0">
-              <User className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-[#1B2F3A] truncate">{user.name}</p>
-              <p className="text-xs text-slate-600 truncate">{user.email}</p>
-            </div>
-          </div>
-          <button
-            onClick={handleSignOut}
-            className="flex items-center gap-2.5 w-full px-3.5 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50 rounded-xl transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Sign out</span>
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <div className="flex-1 md:pl-64 flex flex-col min-h-screen">
-        {/* Top Header */}
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#D4E4E1] px-4 md:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2 md:hidden">
-            <Brain className="w-5 h-5 text-teal-700" />
-            <span className="font-heading font-semibold text-base text-[#1B2F3A]">
-              Campus Care
-            </span>
-          </div>
-          <div className="hidden md:block text-sm text-slate-600">
-            All times displayed in <span className="font-medium text-[#1B2F3A]">IST (Asia/Kolkata)</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="hidden md:block">
-              {user.role === "student" && <EmergencyHeader />}
-            </div>
-            <Link
-              to="/settings"
-              className="md:hidden p-2 rounded-lg text-[#1B2F3A] hover:bg-[#EEF5F4]"
-              aria-label="Settings"
-            >
-              <Settings className="w-5 h-5" />
-            </Link>
-          </div>
-        </header>
-
-        <main className="flex-1 p-4 md:p-8 pb-24 md:pb-10 max-w-6xl w-full mx-auto space-y-6">
-          {children}
-        </main>
+        {/* Mobile Emergency FAB */}
+        {user.role === "student" && <EmergencyFAB />}
       </div>
-
-      {/* Mobile Bottom Navigation */}
-      <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white border-t border-[#D4E4E1] flex items-center justify-around px-1 z-40"
-        aria-label="Mobile navigation"
-      >
-        {navItems.slice(0, 5).map((item) => {
-          const isActive =
-            location.pathname === item.href ||
-            (item.href !== "/settings" && location.pathname.startsWith(item.href + "/"));
-          return (
-            <Link
-              key={item.href}
-              to={item.href}
-              className={cn(
-                "flex flex-col items-center justify-center flex-1 h-full text-[11px] font-medium transition-colors px-1",
-                isActive ? "text-teal-700" : "text-slate-600 hover:text-teal-700"
-              )}
-            >
-              <item.icon className="w-5 h-5 mb-0.5" />
-              <span className="truncate max-w-full">{item.label}</span>
-            </Link>
-          );
-        })}
-      </nav>
-
-      {/* Mobile Emergency FAB */}
-      {user.role === "student" && <EmergencyFAB />}
     </div>
   );
 }

@@ -1,148 +1,1130 @@
-import {
-  bookings,
-  slots,
-  messages,
-  resources,
-  documents,
-  users,
-  onDutyRoster,
-  type Booking,
-  type Slot,
-  type MessageItem,
-  type Resource,
-  type DocumentItem,
-  type User,
+import type {
+  Booking,
+  Conversation,
+  DocumentItem,
+  MessageItem,
+  NotificationItem,
+  PublicUser,
+  Resource,
+  RosterEntry,
+  SessionRecordItem,
+  Slot,
+  User,
 } from "@/data/sampleData";
+import { generateSalt, hashPassword } from "@/lib/crypto";
+import { savePdfFile } from "@/lib/files";
+import { readCollection, resetDemoStore, withTransaction } from "@/lib/store";
+import { getISTDayKeyByOffset, getISTDateKey, istDateTimeToUTC } from "@/lib/time";
 
-const delay = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
+export type ApiErrorCode = "NotAuthorized" | "NotFound" | "Conflict" | "Validation" | "Locked";
 
-export async function getBookings(): Promise<Booking[]> {
-  await delay();
-  return [...bookings];
+export class ApiError extends Error {
+  code: ApiErrorCode;
+  constructor(code: ApiErrorCode, message: string) {
+    super(message);
+    this.name = code;
+    this.code = code;
+  }
 }
 
-export async function requestBooking(data: {
-  studentId: string;
-  studentName: string;
-  counselorId: string;
-  counselorName: string;
-  date: string;
+const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+
+function makeId(prefix: string): string {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function toPublicUser(user: User): PublicUser {
+  const { passwordHash: _ph, salt: _s, ...pub } = user;
+  return pub;
+}
+
+function requireUser(users: User[], userId: string): User {
+  const user = users.find((u) => u.id === userId);
+  if (!user) {
+    throw new ApiError("NotAuthorized", "Authentication required.");
+  }
+  return user;
+}
+
+function requireRole(users: User[], userId: string, roles: User["role"][]): User {
+  const user = requireUser(users, userId);
+  if (!roles.includes(user.role)) {
+    throw new ApiError("NotAuthorized", "You are not authorized to perform this action.");
+  }
+  return user;
+}
+
+function expirePastRequestsInDraft(
+  bookings: Booking[],
+  notifications: NotificationItem[],
+  nowIso: string
+): boolean {
+  const nowMs = new Date(nowIso).getTime();
+  let changed = false;
+  for (const b of bookings) {
+    if (b.status === "requested" && new Date(b.startsAt).getTime() <= nowMs) {
+      b.status = "declined";
+      b.declineReason = "expired";
+      b.decidedAt = nowIso;
+      b.updatedAt = nowIso;
+      notifications.push({
+        id: makeId("notif"),
+        userId: b.studentId,
+        type: "booking_declined",
+        message: `Your request with ${b.counselorName} expired because the slot start time passed.`,
+        bookingId: b.id,
+        readAt: null,
+        createdAt: nowIso,
+      });
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// ============================================================================
+// STAGE 1: SLOTS, BOOKINGS, CONTENTION & NOTIFICATIONS
+// ============================================================================
+
+export interface SlotInput {
+  dateKey: string;
   startTime: string;
   endTime: string;
-  note?: string;
-}): Promise<Booking> {
-  await delay();
-  const newBooking: Booking = {
-    id: `b-${Date.now()}`,
-    ...data,
-    status: "requested",
-  };
-  bookings.push(newBooking);
-  return newBooking;
 }
 
-export async function approveBooking(id: string): Promise<Booking> {
-  await delay();
-  const b = bookings.find((item) => item.id === id);
-  if (b) {
-    b.status = "approved";
+export async function openSlots(counselorId: string, slotInputs: SlotInput[]): Promise<Slot[]> {
+  return withTransaction(["users", "slots", "audit"], (draft) => {
+    const counselor = requireRole(draft.users, counselorId, ["counselor"]);
+    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const opened: Slot[] = [];
+
+    for (const input of slotInputs) {
+      const startsAt = istDateTimeToUTC(input.dateKey, input.startTime);
+      const endsAt = istDateTimeToUTC(input.dateKey, input.endTime);
+
+      if (new Date(startsAt).getTime() <= nowMs) {
+        throw new ApiError("Validation", "Cannot open a slot in the past.");
+      }
+
+      const existing = draft.slots.find(
+        (s) => s.counselorId === counselorId && s.startsAt === startsAt
+      );
+
+      if (existing) {
+        if (existing.status === "booked") {
+          throw new ApiError("Conflict", "Cannot modify a slot that is already booked.");
+        }
+        existing.status = "open";
+        existing.updatedAt = nowIso;
+        opened.push(existing);
+      } else {
+        const created: Slot = {
+          id: makeId("slot"),
+          counselorId,
+          counselorName: counselor.name,
+          startsAt,
+          endsAt,
+          status: "open",
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        draft.slots.push(created);
+        opened.push(created);
+      }
+    }
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: counselorId,
+      action: "slots_opened",
+      entityType: "slot",
+      entityId: opened.map((s) => s.id).join(","),
+      at: nowIso,
+    });
+
+    return opened;
+  });
+}
+
+export async function closeSlot(counselorId: string, slotId: string): Promise<Slot> {
+  return withTransaction(["users", "slots", "bookings", "notifications", "audit"], (draft) => {
+    requireRole(draft.users, counselorId, ["counselor"]);
+    const slot = draft.slots.find((s) => s.id === slotId);
+    if (!slot) throw new ApiError("NotFound", "Slot not found.");
+    if (slot.counselorId !== counselorId) {
+      throw new ApiError("NotAuthorized", "You can only manage your own slots.");
+    }
+    if (slot.status === "booked") {
+      throw new ApiError("Conflict", "Cannot close a booked slot.");
+    }
+
+    const nowIso = new Date().toISOString();
+    slot.status = "closed";
+    slot.updatedAt = nowIso;
+
+    // Decline any pending requests on this slot with reason slot_closed
+    for (const b of draft.bookings) {
+      if (b.slotId === slotId && b.status === "requested") {
+        b.status = "declined";
+        b.declineReason = "slot_closed";
+        b.decidedAt = nowIso;
+        b.updatedAt = nowIso;
+        draft.notifications.push({
+          id: makeId("notif"),
+          userId: b.studentId,
+          type: "booking_declined",
+          message: `Slot with ${slot.counselorName} was closed by the counselor.`,
+          bookingId: b.id,
+          readAt: null,
+          createdAt: nowIso,
+        });
+      }
+    }
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: counselorId,
+      action: "slot_closed",
+      entityType: "slot",
+      entityId: slotId,
+      at: nowIso,
+    });
+
+    return slot;
+  });
+}
+
+export async function listCounselorSlots(counselorId: string, dayOffset: number): Promise<Slot[]> {
+  const users = await readCollection("users");
+  requireRole(users, counselorId, ["counselor"]);
+  const slots = await readCollection("slots");
+  const targetDayKey = getISTDayKeyByOffset(dayOffset);
+  return slots
+    .filter((s) => s.counselorId === counselorId && getISTDateKey(s.startsAt) === targetDayKey)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+}
+
+export async function listOpenSlots(dayOffset: number): Promise<Slot[]> {
+  const slots = await readCollection("slots");
+  const targetDayKey = getISTDayKeyByOffset(dayOffset);
+  const nowMs = Date.now();
+
+  return slots
+    .filter(
+      (s) =>
+        s.status !== "closed" &&
+        getISTDateKey(s.startsAt) === targetDayKey &&
+        new Date(s.startsAt).getTime() > nowMs
+    )
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+}
+
+export async function requestBooking(
+  studentId: string,
+  slotId: string,
+  note?: string
+): Promise<Booking> {
+  return withTransaction(["users", "slots", "bookings", "notifications", "audit"], (draft) => {
+    const student = requireRole(draft.users, studentId, ["student"]);
+    const slot = draft.slots.find((s) => s.id === slotId);
+    if (!slot) throw new ApiError("NotFound", "Slot not found.");
+
+    const nowIso = new Date().toISOString();
+    if (new Date(slot.startsAt).getTime() <= Date.now()) {
+      throw new ApiError("Validation", "Cannot request a slot in the past.");
+    }
+    if (slot.status !== "open") {
+      throw new ApiError("Conflict", "This slot is no longer open for requests.");
+    }
+
+    const duplicate = draft.bookings.find(
+      (b) =>
+        b.slotId === slotId &&
+        b.studentId === studentId &&
+        (b.status === "requested" || b.status === "approved")
+    );
+    if (duplicate) {
+      throw new ApiError("Conflict", "You already have an active request for this slot.");
+    }
+
+    const booking: Booking = {
+      id: makeId("booking"),
+      slotId: slot.id,
+      studentId: student.id,
+      studentName: student.name,
+      counselorId: slot.counselorId,
+      counselorName: slot.counselorName,
+      startsAt: slot.startsAt,
+      endsAt: slot.endsAt,
+      status: "requested",
+      requestNote: note?.trim() || undefined,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    draft.bookings.push(booking);
+
+    draft.notifications.push({
+      id: makeId("notif"),
+      userId: slot.counselorId,
+      type: "booking_requested",
+      message: `${student.name} requested a consultation slot.`,
+      bookingId: booking.id,
+      readAt: null,
+      createdAt: nowIso,
+    });
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: studentId,
+      action: "booking_requested",
+      entityType: "booking",
+      entityId: booking.id,
+      at: nowIso,
+    });
+
+    return booking;
+  });
+}
+
+export async function approveBooking(counselorId: string, bookingId: string): Promise<Booking> {
+  return withTransaction(
+    ["users", "slots", "bookings", "notifications", "conversations", "audit"],
+    (draft) => {
+      const counselor = requireRole(draft.users, counselorId, ["counselor"]);
+      const booking = draft.bookings.find((b) => b.id === bookingId);
+      if (!booking) throw new ApiError("NotFound", "Booking request not found.");
+      if (booking.counselorId !== counselorId) {
+        throw new ApiError("NotAuthorized", "You can only approve requests for your own slots.");
+      }
+
+      const slot = draft.slots.find((s) => s.id === booking.slotId);
+      if (!slot) throw new ApiError("NotFound", "Associated slot not found.");
+
+      if (slot.status !== "open") {
+        throw new ApiError("Conflict", "This slot is already booked or closed.");
+      }
+      if (booking.status !== "requested") {
+        throw new ApiError("Conflict", "Only pending requests can be approved.");
+      }
+
+      const nowIso = new Date().toISOString();
+
+      // Atomic slot & winner update
+      slot.status = "booked";
+      slot.updatedAt = nowIso;
+
+      booking.status = "approved";
+      booking.decidedAt = nowIso;
+      booking.updatedAt = nowIso;
+
+      // Notification for winning student
+      draft.notifications.push({
+        id: makeId("notif"),
+        userId: booking.studentId,
+        type: "booking_approved",
+        message: `Your slot with ${counselor.name} has been approved and booked.`,
+        bookingId: booking.id,
+        readAt: null,
+        createdAt: nowIso,
+      });
+
+      // Decline all competing requests on this slot
+      let declinedCount = 0;
+      for (const other of draft.bookings) {
+        if (other.slotId === slot.id && other.id !== booking.id && other.status === "requested") {
+          other.status = "declined";
+          other.declineReason = "slot_taken";
+          other.decidedAt = nowIso;
+          other.updatedAt = nowIso;
+          declinedCount++;
+
+          draft.notifications.push({
+            id: makeId("notif"),
+            userId: other.studentId,
+            type: "booking_declined",
+            message: `The slot with ${counselor.name} was assigned to another student (slot taken).`,
+            bookingId: other.id,
+            readAt: null,
+            createdAt: nowIso,
+          });
+        }
+      }
+
+      // Summary notification for counselor
+      draft.notifications.push({
+        id: makeId("notif"),
+        userId: counselorId,
+        type: "booking_approved",
+        message:
+          declinedCount > 0
+            ? `Booked slot for ${booking.studentName}; ${declinedCount} competing request(s) declined.`
+            : `Booked slot for ${booking.studentName}.`,
+        bookingId: booking.id,
+        readAt: null,
+        createdAt: nowIso,
+      });
+
+      // Create conversation if it doesn't exist
+      const existingConv = draft.conversations.find(
+        (c) => c.studentId === booking.studentId && c.counselorId === counselorId
+      );
+      if (!existingConv) {
+        draft.conversations.push({
+          id: makeId("conv"),
+          studentId: booking.studentId,
+          studentName: booking.studentName,
+          counselorId,
+          counselorName: counselor.name,
+          participants: [
+            { userId: booking.studentId, lastReadAt: null },
+            { userId: counselorId, lastReadAt: nowIso },
+          ],
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+
+      draft.audit.push({
+        id: makeId("audit"),
+        actorId: counselorId,
+        action: "booking_approved",
+        entityType: "booking",
+        entityId: booking.id,
+        at: nowIso,
+      });
+
+      return booking;
+    }
+  );
+}
+
+export async function declineBooking(
+  counselorId: string,
+  bookingId: string,
+  reason = "declined_by_counselor"
+): Promise<Booking> {
+  return withTransaction(["users", "bookings", "notifications", "audit"], (draft) => {
+    const counselor = requireRole(draft.users, counselorId, ["counselor"]);
+    const booking = draft.bookings.find((b) => b.id === bookingId);
+    if (!booking) throw new ApiError("NotFound", "Booking request not found.");
+    if (booking.counselorId !== counselorId) {
+      throw new ApiError("NotAuthorized", "You can only decline requests for your own slots.");
+    }
+    if (booking.status !== "requested") {
+      throw new ApiError("Conflict", "Only pending requests can be declined.");
+    }
+
+    const nowIso = new Date().toISOString();
+    booking.status = "declined";
+    booking.declineReason = reason;
+    booking.decidedAt = nowIso;
+    booking.updatedAt = nowIso;
+
+    draft.notifications.push({
+      id: makeId("notif"),
+      userId: booking.studentId,
+      type: "booking_declined",
+      message: `Your slot request with ${counselor.name} was declined.`,
+      bookingId: booking.id,
+      readAt: null,
+      createdAt: nowIso,
+    });
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: counselorId,
+      action: "booking_declined",
+      entityType: "booking",
+      entityId: booking.id,
+      at: nowIso,
+    });
+
+    return booking;
+  });
+}
+
+export async function cancelBooking(actorId: string, bookingId: string): Promise<Booking> {
+  return withTransaction(["users", "slots", "bookings", "notifications", "audit"], (draft) => {
+    const actor = requireRole(draft.users, actorId, ["student", "counselor"]);
+    const booking = draft.bookings.find((b) => b.id === bookingId);
+    if (!booking) throw new ApiError("NotFound", "Booking not found.");
+
+    const isStudentOwner = actor.role === "student" && booking.studentId === actorId;
+    const isCounselorOwner = actor.role === "counselor" && booking.counselorId === actorId;
+    if (!isStudentOwner && !isCounselorOwner) {
+      throw new ApiError("NotAuthorized", "You are not authorized to cancel this booking.");
+    }
+
+    if (booking.status !== "approved" && booking.status !== "requested") {
+      throw new ApiError("Conflict", "Only active or requested bookings can be cancelled.");
+    }
+
+    const nowMs = Date.now();
+    if (isStudentOwner && booking.status === "approved") {
+      const startMs = new Date(booking.startsAt).getTime();
+      if (startMs - nowMs < TWO_HOURS_MS) {
+        throw new ApiError(
+          "Validation",
+          "Students must cancel at least 2 hours before the appointment start time."
+        );
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const wasApproved = booking.status === "approved";
+    booking.status = "cancelled";
+    booking.updatedAt = nowIso;
+
+    if (wasApproved) {
+      const slot = draft.slots.find((s) => s.id === booking.slotId);
+      if (slot && slot.status === "booked") {
+        slot.status = "open";
+        slot.updatedAt = nowIso;
+      }
+    }
+
+    const recipientId = isStudentOwner ? booking.counselorId : booking.studentId;
+    draft.notifications.push({
+      id: makeId("notif"),
+      userId: recipientId,
+      type: "booking_cancelled",
+      message: `${actor.name} cancelled the appointment.`,
+      bookingId: booking.id,
+      readAt: null,
+      createdAt: nowIso,
+    });
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId,
+      action: "booking_cancelled",
+      entityType: "booking",
+      entityId: booking.id,
+      at: nowIso,
+    });
+
+    return booking;
+  });
+}
+
+export async function listBookingsFor(userId: string): Promise<Booking[]> {
+  return withTransaction(["users", "bookings", "notifications"], (draft) => {
+    const user = requireUser(draft.users, userId);
+    const nowIso = new Date().toISOString();
+    expirePastRequestsInDraft(draft.bookings, draft.notifications, nowIso);
+
+    if (user.role === "student") {
+      return draft.bookings
+        .filter((b) => b.studentId === userId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    }
+    if (user.role === "counselor") {
+      return draft.bookings
+        .filter((b) => b.counselorId === userId)
+        .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    }
+    return [...draft.bookings].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  });
+}
+
+export interface PendingSlotGroup {
+  slot: Slot;
+  requests: Booking[];
+}
+
+export async function listPendingBySlot(counselorId: string): Promise<PendingSlotGroup[]> {
+  return withTransaction(["users", "slots", "bookings", "notifications"], (draft) => {
+    requireRole(draft.users, counselorId, ["counselor"]);
+    const nowIso = new Date().toISOString();
+    expirePastRequestsInDraft(draft.bookings, draft.notifications, nowIso);
+
+    const pending = draft.bookings.filter(
+      (b) => b.counselorId === counselorId && b.status === "requested"
+    );
+
+    const bySlot = new Map<string, Booking[]>();
+    for (const req of pending) {
+      const list = bySlot.get(req.slotId) ?? [];
+      list.push(req);
+      bySlot.set(req.slotId, list);
+    }
+
+    const groups: PendingSlotGroup[] = [];
+    for (const [slotId, requests] of bySlot.entries()) {
+      const slot = draft.slots.find((s) => s.id === slotId);
+      if (slot) {
+        groups.push({ slot, requests });
+      }
+    }
+    return groups.sort((a, b) => a.slot.startsAt.localeCompare(b.slot.startsAt));
+  });
+}
+
+export async function listNotifications(userId: string): Promise<NotificationItem[]> {
+  const users = await readCollection("users");
+  requireUser(users, userId);
+  const notifications = await readCollection("notifications");
+  return notifications
+    .filter((n) => n.userId === userId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function markNotificationRead(userId: string, id: string): Promise<void> {
+  await withTransaction(["users", "notifications"], (draft) => {
+    requireUser(draft.users, userId);
+    const notif = draft.notifications.find((n) => n.id === id && n.userId === userId);
+    if (notif && !notif.readAt) {
+      notif.readAt = new Date().toISOString();
+    }
+  });
+}
+
+// ============================================================================
+// STAGE 2: MESSAGING & SESSION RECORDS
+// ============================================================================
+
+export interface ConversationView extends Conversation {
+  unreadCount: number;
+  canSend: boolean;
+  blockReason?: string;
+}
+
+export async function listConversations(userId: string): Promise<ConversationView[]> {
+  const users = await readCollection("users");
+  const user = requireRole(users, userId, ["student", "counselor"]);
+  const conversations = await readCollection("conversations");
+  const messages = await readCollection("messages");
+  const bookings = await readCollection("bookings");
+
+  const mine = conversations.filter(
+    (c) => c.studentId === user.id || c.counselorId === user.id
+  );
+
+  return mine.map((conv) => {
+    const participant = conv.participants.find((p) => p.userId === user.id);
+    const lastReadMs = participant?.lastReadAt ? new Date(participant.lastReadAt).getTime() : 0;
+
+    const unreadCount = messages.filter(
+      (m) =>
+        m.conversationId === conv.id &&
+        m.senderId !== user.id &&
+        new Date(m.sentAt).getTime() > lastReadMs
+    ).length;
+
+    const pairBookings = bookings.filter(
+      (b) => b.studentId === conv.studentId && b.counselorId === conv.counselorId
+    );
+    const hasActiveOrCompleted = pairBookings.some(
+      (b) => b.status === "approved" || b.status === "completed"
+    );
+
+    return {
+      ...conv,
+      unreadCount,
+      canSend: hasActiveOrCompleted,
+      blockReason: hasActiveOrCompleted
+        ? undefined
+        : "Messaging is disabled because the associated booking was cancelled.",
+    };
+  });
+}
+
+export async function getMessages(userId: string, conversationId: string): Promise<MessageItem[]> {
+  const users = await readCollection("users");
+  requireUser(users, userId);
+  const conversations = await readCollection("conversations");
+  const conv = conversations.find((c) => c.id === conversationId);
+  if (!conv) throw new ApiError("NotFound", "Conversation not found.");
+  if (conv.studentId !== userId && conv.counselorId !== userId) {
+    throw new ApiError("NotAuthorized", "You are not a participant in this conversation.");
   }
-  return b as Booking;
+
+  const messages = await readCollection("messages");
+  return messages
+    .filter((m) => m.conversationId === conversationId)
+    .sort((a, b) => a.sentAt.localeCompare(b.sentAt));
 }
 
-export async function declineBooking(id: string): Promise<Booking> {
-  await delay();
-  const b = bookings.find((item) => item.id === id);
-  if (b) {
-    b.status = "declined";
+export async function sendMessage(
+  userId: string,
+  conversationId: string,
+  body: string
+): Promise<MessageItem> {
+  const trimmed = body.trim();
+  if (!trimmed) {
+    throw new ApiError("Validation", "Message cannot be empty.");
   }
-  return b as Booking;
+
+  return withTransaction(["users", "conversations", "bookings", "messages"], (draft) => {
+    const user = requireRole(draft.users, userId, ["student", "counselor"]);
+    const conv = draft.conversations.find((c) => c.id === conversationId);
+    if (!conv) throw new ApiError("NotFound", "Conversation not found.");
+    if (conv.studentId !== userId && conv.counselorId !== userId) {
+      throw new ApiError("NotAuthorized", "You are not a participant in this conversation.");
+    }
+
+    const hasActiveOrCompleted = draft.bookings.some(
+      (b) =>
+        b.studentId === conv.studentId &&
+        b.counselorId === conv.counselorId &&
+        (b.status === "approved" || b.status === "completed")
+    );
+    if (!hasActiveOrCompleted) {
+      throw new ApiError(
+        "Conflict",
+        "Cannot send messages because the associated booking was cancelled."
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const msg: MessageItem = {
+      id: makeId("msg"),
+      conversationId,
+      senderId: user.id,
+      senderName: user.name,
+      body: trimmed,
+      sentAt: nowIso,
+    };
+    draft.messages.push(msg);
+
+    const participant = conv.participants.find((p) => p.userId === user.id);
+    if (participant) {
+      participant.lastReadAt = nowIso;
+    }
+    conv.updatedAt = nowIso;
+
+    return msg;
+  });
 }
 
-export async function getSlots(): Promise<Slot[]> {
-  await delay();
-  return [...slots];
+export async function markRead(userId: string, conversationId: string): Promise<void> {
+  await withTransaction(["users", "conversations"], (draft) => {
+    requireUser(draft.users, userId);
+    const conv = draft.conversations.find((c) => c.id === conversationId);
+    if (!conv) throw new ApiError("NotFound", "Conversation not found.");
+    if (conv.studentId !== userId && conv.counselorId !== userId) {
+      throw new ApiError("NotAuthorized", "You are not a participant in this conversation.");
+    }
+
+    const participant = conv.participants.find((p) => p.userId === userId);
+    const nowIso = new Date().toISOString();
+    if (participant) {
+      participant.lastReadAt = nowIso;
+    } else {
+      conv.participants.push({ userId, lastReadAt: nowIso });
+    }
+  });
 }
 
-export async function getMessages(): Promise<MessageItem[]> {
-  await delay();
-  return [...messages];
+export interface SessionRecordInput {
+  studentRef: string;
+  notes: string;
+  actionPlan: string;
+  followUpDate?: string;
 }
 
-export async function sendMessage(data: {
-  senderId: string;
-  senderName: string;
-  recipientId: string;
-  text: string;
-}): Promise<MessageItem> {
-  await delay();
-  const msg: MessageItem = {
-    id: `m-${Date.now()}`,
-    ...data,
-    timestamp: new Date().toISOString().replace("T", " ").substring(0, 16),
-    read: false,
-  };
-  messages.push(msg);
-  return msg;
-}
-
-export async function getAllResources(): Promise<Resource[]> {
-  await delay();
-  return [...resources];
-}
-
-export async function toggleResourcePublish(id: string): Promise<Resource> {
-  await delay();
-  const res = resources.find((r) => r.id === id);
-  if (res) {
-    res.isPublished = !res.isPublished;
+export async function saveSessionRecord(
+  counselorId: string,
+  bookingId: string,
+  data: SessionRecordInput
+): Promise<SessionRecordItem> {
+  if (!data.notes.trim()) {
+    throw new ApiError("Validation", "Session notes are required.");
   }
-  return res as Resource;
+
+  return withTransaction(["users", "bookings", "session_records", "audit"], (draft) => {
+    requireRole(draft.users, counselorId, ["counselor"]);
+    const booking = draft.bookings.find((b) => b.id === bookingId);
+    if (!booking) throw new ApiError("NotFound", "Booking not found.");
+    if (booking.counselorId !== counselorId) {
+      throw new ApiError("NotAuthorized", "You can only record notes for your own bookings.");
+    }
+    if (booking.status !== "approved" && booking.status !== "completed") {
+      throw new ApiError("Conflict", "Session records can only be saved for approved bookings.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const existing = draft.session_records.find(
+      (r) => r.bookingId === bookingId && r.deletedAt === null
+    );
+
+    let saved: SessionRecordItem;
+    if (existing) {
+      existing.studentRef = data.studentRef.trim() || existing.studentRef;
+      existing.notes = data.notes.trim();
+      existing.actionPlan = data.actionPlan.trim();
+      existing.followUpDate = data.followUpDate || undefined;
+      existing.updatedAt = nowIso;
+      saved = existing;
+    } else {
+      // Enforce 1 record per booking
+      const anyExisting = draft.session_records.find((r) => r.bookingId === bookingId);
+      if (anyExisting) {
+        throw new ApiError("Conflict", "A session record already exists for this booking.");
+      }
+
+      saved = {
+        id: makeId("rec"),
+        bookingId,
+        counselorId,
+        studentId: booking.studentId,
+        studentRef: data.studentRef.trim() || booking.studentName,
+        notes: data.notes.trim(),
+        actionPlan: data.actionPlan.trim(),
+        followUpDate: data.followUpDate || undefined,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        deletedAt: null,
+      };
+      draft.session_records.push(saved);
+    }
+
+    // Automatically mark booking completed
+    booking.status = "completed";
+    booking.updatedAt = nowIso;
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: counselorId,
+      action: existing ? "session_record_updated" : "session_record_created",
+      entityType: "session_record",
+      entityId: saved.id,
+      at: nowIso,
+    });
+
+    return saved;
+  });
 }
 
-export async function getUsers(): Promise<User[]> {
-  await delay();
-  return [...users];
+export async function softDeleteSessionRecord(
+  counselorId: string,
+  recordId: string
+): Promise<void> {
+  await withTransaction(["users", "session_records", "audit"], (draft) => {
+    requireRole(draft.users, counselorId, ["counselor"]);
+    const record = draft.session_records.find((r) => r.id === recordId);
+    if (!record || record.deletedAt !== null) {
+      throw new ApiError("NotFound", "Session record not found.");
+    }
+    if (record.counselorId !== counselorId) {
+      throw new ApiError("NotAuthorized", "You can only delete your own session records.");
+    }
+
+    const nowIso = new Date().toISOString();
+    record.deletedAt = nowIso;
+    record.updatedAt = nowIso;
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: counselorId,
+      action: "session_record_deleted",
+      entityType: "session_record",
+      entityId: recordId,
+      at: nowIso,
+    });
+  });
 }
 
-export async function inviteCounselor(name: string, email: string): Promise<User> {
-  await delay();
-  const newUser: User = {
-    id: `user-${Date.now()}`,
-    name,
-    email,
-    role: "counselor",
-    department: "Clinical Counseling",
+export async function listSessionRecords(counselorId: string): Promise<SessionRecordItem[]> {
+  return withTransaction(["users", "session_records", "audit"], (draft) => {
+    requireRole(draft.users, counselorId, ["counselor"]);
+    const records = draft.session_records
+      .filter((r) => r.counselorId === counselorId && r.deletedAt === null)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: counselorId,
+      action: "session_records_listed",
+      entityType: "session_record",
+      entityId: counselorId,
+      at: new Date().toISOString(),
+    });
+
+    return records;
+  });
+}
+
+// ============================================================================
+// STAGE 3: DOCUMENTS, ADMIN CONSOLE & RESOURCES
+// ============================================================================
+
+export async function uploadDocument(
+  counselorId: string,
+  file: File,
+  meta: {
+    studentRef: string;
+    docType: string;
+    extracted: DocumentItem["extracted"];
+  }
+): Promise<DocumentItem> {
+  const users = await readCollection("users");
+  requireRole(users, counselorId, ["counselor"]);
+
+  if (!meta.studentRef.trim() || !meta.docType.trim()) {
+    throw new ApiError("Validation", "Sample student reference and document type are required.");
+  }
+
+  let fileRefId: string;
+  try {
+    fileRefId = await savePdfFile(file);
+  } catch (err) {
+    throw new ApiError(
+      "Validation",
+      err instanceof Error ? err.message : "Invalid PDF file."
+    );
+  }
+
+  return withTransaction(["users", "documents", "audit"], (draft) => {
+    requireRole(draft.users, counselorId, ["counselor"]);
+    const nowIso = new Date().toISOString();
+
+    const doc: DocumentItem = {
+      id: makeId("doc"),
+      uploadedById: counselorId,
+      studentRef: meta.studentRef.trim(),
+      docType: meta.docType.trim(),
+      fileName: file.name,
+      extracted: meta.extracted,
+      status: "uploaded",
+      fileRefId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    draft.documents.push(doc);
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: counselorId,
+      action: "document_uploaded",
+      entityType: "document",
+      entityId: doc.id,
+      at: nowIso,
+    });
+
+    return doc;
+  });
+}
+
+export async function listDocuments(userId: string): Promise<DocumentItem[]> {
+  const users = await readCollection("users");
+  requireRole(users, userId, ["counselor", "admin"]);
+  const docs = await readCollection("documents");
+  return docs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function reviewDocument(
+  reviewerId: string,
+  docId: string,
+  status: "verified" | "rejected",
+  reason?: string
+): Promise<DocumentItem> {
+  if (status === "rejected" && (!reason || !reason.trim())) {
+    throw new ApiError("Validation", "A rejection reason is required.");
+  }
+
+  return withTransaction(["users", "documents", "notifications", "audit"], (draft) => {
+    requireRole(draft.users, reviewerId, ["counselor"]);
+    const doc = draft.documents.find((d) => d.id === docId);
+    if (!doc) throw new ApiError("NotFound", "Document not found.");
+
+    const nowIso = new Date().toISOString();
+    doc.status = status;
+    doc.reviewerId = reviewerId;
+    doc.rejectReason = status === "rejected" ? reason?.trim() : undefined;
+    doc.updatedAt = nowIso;
+
+    draft.notifications.push({
+      id: makeId("notif"),
+      userId: doc.uploadedById,
+      type: "document_reviewed",
+      message: `Document "${doc.fileName}" was marked ${status}.`,
+      readAt: null,
+      createdAt: nowIso,
+    });
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: reviewerId,
+      action: `document_${status}`,
+      entityType: "document",
+      entityId: docId,
+      at: nowIso,
+    });
+
+    return doc;
+  });
+}
+
+export async function inviteCounselor(
+  adminId: string,
+  name: string,
+  email: string,
+  initialPassword: string
+): Promise<PublicUser> {
+  if (!name.trim() || !email.trim()) {
+    throw new ApiError("Validation", "Name and email are required.");
+  }
+  if (initialPassword.length < 8) {
+    throw new ApiError("Validation", "Initial password must be at least 8 characters.");
+  }
+
+  const salt = generateSalt();
+  const passwordHash = await hashPassword(initialPassword, salt);
+
+  return withTransaction(["users", "roster", "audit"], (draft) => {
+    requireRole(draft.users, adminId, ["admin"]);
+    const normalizedEmail = email.trim().toLowerCase();
+    const exists = draft.users.some((u) => u.email.toLowerCase() === normalizedEmail);
+    if (exists) {
+      throw new ApiError("Conflict", "A user with this email already exists.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const newUser: User = {
+      id: makeId("user"),
+      role: "counselor",
+      name: name.trim(),
+      email: normalizedEmail,
+      department: "Clinical Counseling",
+      passwordHash,
+      salt,
+      mustChangePassword: false,
+      failedAttempts: 0,
+      lockedUntil: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    draft.users.push(newUser);
+    draft.roster.push({
+      id: makeId("roster"),
+      counselorId: newUser.id,
+      name: newUser.name,
+      phone: "+91 (555) 0100",
+      onDuty: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: adminId,
+      action: "counselor_invited",
+      entityType: "user",
+      entityId: newUser.id,
+      at: nowIso,
+    });
+
+    return toPublicUser(newUser);
+  });
+}
+
+export async function listUsers(adminId: string): Promise<PublicUser[]> {
+  const users = await readCollection("users");
+  requireRole(users, adminId, ["admin"]);
+  return users.map(toPublicUser);
+}
+
+export async function listResources(userId?: string): Promise<Resource[]> {
+  const resources = await readCollection("resources");
+  if (!userId) {
+    return resources.filter((r) => r.published);
+  }
+  const users = await readCollection("users");
+  const user = users.find((u) => u.id === userId);
+  if (user && (user.role === "admin" || user.role === "counselor")) {
+    return resources;
+  }
+  return resources.filter((r) => r.published);
+}
+
+export async function setResourcePublished(
+  adminId: string,
+  resourceId: string,
+  published: boolean
+): Promise<Resource> {
+  return withTransaction(["users", "resources", "audit"], (draft) => {
+    requireRole(draft.users, adminId, ["admin"]);
+    const res = draft.resources.find((r) => r.id === resourceId);
+    if (!res) throw new ApiError("NotFound", "Resource not found.");
+
+    const nowIso = new Date().toISOString();
+    res.published = published;
+    res.updatedAt = nowIso;
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: adminId,
+      action: published ? "resource_published" : "resource_unpublished",
+      entityType: "resource",
+      entityId: resourceId,
+      at: nowIso,
+    });
+
+    return res;
+  });
+}
+
+export async function listRoster(): Promise<RosterEntry[]> {
+  return readCollection("roster");
+}
+
+export async function setRosterEntry(
+  adminId: string,
+  entryId: string,
+  onDuty: boolean
+): Promise<RosterEntry> {
+  return withTransaction(["users", "roster", "audit"], (draft) => {
+    requireRole(draft.users, adminId, ["admin"]);
+    const entry = draft.roster.find((r) => r.id === entryId);
+    if (!entry) throw new ApiError("NotFound", "Roster entry not found.");
+
+    const nowIso = new Date().toISOString();
+    entry.onDuty = onDuty;
+    entry.updatedAt = nowIso;
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: adminId,
+      action: "roster_updated",
+      entityType: "roster",
+      entityId: entryId,
+      at: nowIso,
+    });
+
+    return entry;
+  });
+}
+
+export function formatPrivacyCount(count: number): string {
+  return count < 5 ? "Fewer than 5" : String(count);
+}
+
+export async function getAdminSummary(adminId: string) {
+  const users = await readCollection("users");
+  requireRole(users, adminId, ["admin"]);
+  const bookings = await readCollection("bookings");
+  const resources = await readCollection("resources");
+  const roster = await readCollection("roster");
+
+  return {
+    students: formatPrivacyCount(users.filter((u) => u.role === "student").length),
+    counselors: formatPrivacyCount(users.filter((u) => u.role === "counselor").length),
+    totalBookings: formatPrivacyCount(bookings.length),
+    publishedResources: formatPrivacyCount(resources.filter((r) => r.published).length),
+    onDutyCount: formatPrivacyCount(roster.filter((r) => r.onDuty).length),
   };
-  users.push(newUser);
-  return newUser;
 }
 
-export async function getDocuments(): Promise<DocumentItem[]> {
-  await delay();
-  return [...documents];
-}
-
-export async function uploadDocument(file: File, studentId: string): Promise<DocumentItem> {
-  await delay();
-  const newDoc: DocumentItem = {
-    id: `doc-${Date.now()}`,
-    studentName: studentId === "user-1" ? "Arjun Mehta" : "Student",
-    fileName: file.name,
-    uploadedAt: new Date().toISOString().replace("T", " ").substring(0, 16),
-    status: "pending",
-    extractedFields: {
-      diagnosis: "General Wellness / Consultation",
-      recommendedRestDays: "2 Days",
-      doctorName: "Dr. Medical Officer",
-      issueDate: new Date().toISOString().split("T")[0],
-    },
-  };
-  documents.push(newDoc);
-  return newDoc;
-}
-
-export async function getOnDutyRoster() {
-  await delay();
-  return [...onDutyRoster];
+export async function resetDemoData(adminId: string): Promise<void> {
+  const users = await readCollection("users");
+  requireRole(users, adminId, ["admin"]);
+  await resetDemoStore();
 }

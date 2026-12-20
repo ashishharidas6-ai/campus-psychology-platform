@@ -1,6 +1,7 @@
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { AppShell } from "@/components/AppShell";
+import { getSession, type UserRole } from "@/lib/auth";
 
 // Pages
 import Landing from "@/pages/Landing";
@@ -17,7 +18,25 @@ import DocumentUpload from "@/pages/DocumentUpload";
 import DocumentReview from "@/pages/DocumentReview";
 import Admin from "@/pages/Admin";
 import Settings from "@/pages/Settings";
+import NotAuthorized from "@/pages/NotAuthorized";
 import NotFound from "@/pages/NotFound";
+
+function RequireRole({
+  roles,
+  children,
+}: {
+  roles: UserRole[];
+  children: React.ReactNode;
+}) {
+  const user = getSession();
+  if (!user) {
+    return <Navigate to="/" replace />;
+  }
+  if (!roles.includes(user.role)) {
+    return <Navigate to="/not-authorized" replace />;
+  }
+  return <AppShell>{children}</AppShell>;
+}
 
 export function App() {
   return (
@@ -27,46 +46,47 @@ export function App() {
         {/* Public Routes */}
         <Route path="/" element={<Landing />} />
         <Route path="/emergency" element={<EmergencyHelp />} />
+        <Route path="/not-authorized" element={<NotAuthorized />} />
 
         {/* Student Portal */}
         <Route
           path="/student/dashboard"
           element={
-            <AppShell>
+            <RequireRole roles={["student"]}>
               <StudentDashboard />
-            </AppShell>
+            </RequireRole>
           }
         />
         <Route
           path="/student/book"
           element={
-            <AppShell>
+            <RequireRole roles={["student"]}>
               <BookSlot />
-            </AppShell>
+            </RequireRole>
           }
         />
         <Route
           path="/student/messages"
           element={
-            <AppShell>
+            <RequireRole roles={["student"]}>
               <Messages />
-            </AppShell>
+            </RequireRole>
           }
         />
         <Route
           path="/student/resources"
           element={
-            <AppShell>
+            <RequireRole roles={["student"]}>
               <Resources />
-            </AppShell>
+            </RequireRole>
           }
         />
         <Route
           path="/student/resources/:id"
           element={
-            <AppShell>
+            <RequireRole roles={["student"]}>
               <ResourceDetail />
-            </AppShell>
+            </RequireRole>
           }
         />
 
@@ -74,41 +94,49 @@ export function App() {
         <Route
           path="/counselor/dashboard"
           element={
-            <AppShell>
+            <RequireRole roles={["counselor"]}>
               <CounselorDashboard />
-            </AppShell>
+            </RequireRole>
           }
         />
         <Route
           path="/counselor/availability"
           element={
-            <AppShell>
+            <RequireRole roles={["counselor"]}>
               <AvailabilityManager />
-            </AppShell>
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/counselor/messages"
+          element={
+            <RequireRole roles={["counselor"]}>
+              <Messages />
+            </RequireRole>
           }
         />
         <Route
           path="/counselor/session"
           element={
-            <AppShell>
+            <RequireRole roles={["counselor"]}>
               <SessionRecord />
-            </AppShell>
+            </RequireRole>
           }
         />
         <Route
           path="/counselor/documents/upload"
           element={
-            <AppShell>
+            <RequireRole roles={["counselor"]}>
               <DocumentUpload />
-            </AppShell>
+            </RequireRole>
           }
         />
         <Route
           path="/counselor/documents/review"
           element={
-            <AppShell>
+            <RequireRole roles={["counselor"]}>
               <DocumentReview />
-            </AppShell>
+            </RequireRole>
           }
         />
 
@@ -116,9 +144,9 @@ export function App() {
         <Route
           path="/admin"
           element={
-            <AppShell>
+            <RequireRole roles={["admin"]}>
               <Admin />
-            </AppShell>
+            </RequireRole>
           }
         />
 
@@ -126,9 +154,9 @@ export function App() {
         <Route
           path="/settings"
           element={
-            <AppShell>
+            <RequireRole roles={["student", "counselor", "admin"]}>
               <Settings />
-            </AppShell>
+            </RequireRole>
           }
         />
 

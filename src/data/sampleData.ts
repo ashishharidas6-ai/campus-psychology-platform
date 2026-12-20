@@ -1,47 +1,127 @@
-import { format, subDays } from "date-fns";
+import { generateSalt, hashPassword } from "@/lib/crypto";
+import { getISTDayKeyByOffset, istDateTimeToUTC } from "@/lib/time";
 
 export type UserRole = "student" | "counselor" | "admin";
 
 export interface User {
   id: string;
+  role: UserRole;
   name: string;
   email: string;
-  role: UserRole;
   department?: string;
-  avatar?: string;
+  passwordHash: string;
+  salt: string;
+  mustChangePassword: boolean;
+  failedAttempts: number;
+  lockedUntil: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
-export interface Booking {
-  id: string;
-  studentId: string;
-  studentName: string;
-  counselorId: string;
-  counselorName: string;
-  date: string;
-  startTime: string;
-  endTime: string;
-  status: "requested" | "approved" | "declined" | "completed";
-  note?: string;
-}
+export type PublicUser = Omit<User, "passwordHash" | "salt">;
+
+export type SlotStatus = "open" | "booked" | "closed";
 
 export interface Slot {
   id: string;
   counselorId: string;
   counselorName: string;
-  date: string;
-  startTime: string;
-  endTime: string;
-  status: "available" | "unavailable" | "booked";
+  startsAt: string;
+  endsAt: string;
+  status: SlotStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BookingStatus = "requested" | "approved" | "declined" | "cancelled" | "completed";
+
+export interface Booking {
+  id: string;
+  slotId: string;
+  studentId: string;
+  studentName: string;
+  counselorId: string;
+  counselorName: string;
+  startsAt: string;
+  endsAt: string;
+  status: BookingStatus;
+  requestNote?: string;
+  declineReason?: string;
+  createdAt: string;
+  updatedAt: string;
+  decidedAt?: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  userId: string;
+  type: "booking_approved" | "booking_declined" | "booking_cancelled" | "booking_requested" | "document_reviewed";
+  message: string;
+  bookingId?: string;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface ConversationParticipant {
+  userId: string;
+  lastReadAt: string | null;
+}
+
+export interface Conversation {
+  id: string;
+  studentId: string;
+  studentName: string;
+  counselorId: string;
+  counselorName: string;
+  participants: ConversationParticipant[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface MessageItem {
   id: string;
+  conversationId: string;
   senderId: string;
   senderName: string;
-  recipientId: string;
-  text: string;
-  timestamp: string;
-  read: boolean;
+  body: string;
+  sentAt: string;
+}
+
+export interface SessionRecordItem {
+  id: string;
+  bookingId: string;
+  counselorId: string;
+  studentId: string;
+  studentRef: string;
+  notes: string;
+  actionPlan: string;
+  followUpDate?: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+export type DocumentStatus = "uploaded" | "verified" | "rejected";
+
+export interface DocumentItem {
+  id: string;
+  uploadedById: string;
+  studentRef: string;
+  docType: string;
+  fileName: string;
+  extracted: {
+    studentName?: string;
+    studentId?: string;
+    docType?: string;
+    issueDate?: string;
+    notes?: string;
+  };
+  status: DocumentStatus;
+  reviewerId?: string;
+  rejectReason?: string;
+  fileRefId: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Resource {
@@ -49,25 +129,32 @@ export interface Resource {
   title: string;
   category: "Anxiety & Stress" | "Sleep Hygiene" | "Academic Pressure" | "Mindfulness";
   summary: string;
-  content: string;
-  isPublished: boolean;
-  lastReviewed: string;
+  body: string;
+  lastReviewedAt: string;
+  published: boolean;
   downloads: number;
   fileUrl?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
-export interface DocumentItem {
+export interface RosterEntry {
   id: string;
-  studentName: string;
-  fileName: string;
-  uploadedAt: string;
-  status: "pending" | "reviewed" | "rejected";
-  extractedFields?: {
-    diagnosis?: string;
-    recommendedRestDays?: string;
-    doctorName?: string;
-    issueDate?: string;
-  };
+  counselorId: string;
+  name: string;
+  phone: string;
+  onDuty: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  actorId: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  at: string;
 }
 
 export interface EmergencyContact {
@@ -77,180 +164,6 @@ export interface EmergencyContact {
   description: string;
   available: string;
 }
-
-export const users: User[] = [
-  {
-    id: "user-1",
-    name: "Arjun Mehta",
-    email: "arjun.mehta@college.edu",
-    role: "student",
-    department: "Computer Science",
-  },
-  {
-    id: "user-2",
-    name: "Dr. Sarah Johnson",
-    email: "sarah.johnson@college.edu",
-    role: "counselor",
-    department: "Lead Clinical Psychologist",
-  },
-  {
-    id: "user-3",
-    name: "Dr. Michael Chen",
-    email: "michael.chen@college.edu",
-    role: "counselor",
-    department: "Senior Counselor",
-  },
-  {
-    id: "user-4",
-    name: "Admin Office",
-    email: "admin.wellness@college.edu",
-    role: "admin",
-    department: "Campus Health Administration",
-  },
-];
-
-export const currentUser: User = users[0];
-
-const today = new Date();
-const todayStr = format(today, "yyyy-MM-dd");
-const tomorrowStr = format(subDays(today, -1), "yyyy-MM-dd");
-const dayAfterStr = format(subDays(today, -2), "yyyy-MM-dd");
-
-export const slots: Slot[] = [
-  { id: "s-1", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: todayStr, startTime: "10:00", endTime: "10:45", status: "available" },
-  { id: "s-2", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: todayStr, startTime: "11:00", endTime: "11:45", status: "booked" },
-  { id: "s-3", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: todayStr, startTime: "14:00", endTime: "14:45", status: "available" },
-  { id: "s-4", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: todayStr, startTime: "15:00", endTime: "15:45", status: "available" },
-
-  { id: "s-5", counselorId: "user-3", counselorName: "Dr. Michael Chen", date: tomorrowStr, startTime: "09:30", endTime: "10:15", status: "available" },
-  { id: "s-6", counselorId: "user-3", counselorName: "Dr. Michael Chen", date: tomorrowStr, startTime: "10:30", endTime: "11:15", status: "available" },
-  { id: "s-7", counselorId: "user-3", counselorName: "Dr. Michael Chen", date: tomorrowStr, startTime: "14:00", endTime: "14:45", status: "booked" },
-
-  { id: "s-8", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: dayAfterStr, startTime: "10:00", endTime: "10:45", status: "available" },
-  { id: "s-9", counselorId: "user-2", counselorName: "Dr. Sarah Johnson", date: dayAfterStr, startTime: "11:30", endTime: "12:15", status: "available" },
-];
-
-export const bookings: Booking[] = [
-  {
-    id: "b-1",
-    studentId: "user-1",
-    studentName: "Arjun Mehta",
-    counselorId: "user-2",
-    counselorName: "Dr. Sarah Johnson",
-    date: todayStr,
-    startTime: "11:00",
-    endTime: "11:45",
-    status: "approved",
-    note: "Initial consultation regarding exam stress.",
-  },
-  {
-    id: "b-2",
-    studentId: "user-1",
-    studentName: "Arjun Mehta",
-    counselorId: "user-3",
-    counselorName: "Dr. Michael Chen",
-    date: tomorrowStr,
-    startTime: "14:00",
-    endTime: "14:45",
-    status: "requested",
-    note: "Follow-up on sleep schedule.",
-  },
-];
-
-export const messages: MessageItem[] = [
-  {
-    id: "m-1",
-    senderId: "user-2",
-    senderName: "Dr. Sarah Johnson",
-    recipientId: "user-1",
-    text: "Hello Arjun, I received your booking request. Let's schedule a time that works for you.",
-    timestamp: format(subDays(today, 1), "yyyy-MM-dd HH:mm"),
-    read: true,
-  },
-  {
-    id: "m-2",
-    senderId: "user-1",
-    senderName: "Arjun Mehta",
-    recipientId: "user-2",
-    text: "Thank you Dr. Johnson. I'm available tomorrow afternoon or Friday morning.",
-    timestamp: format(subDays(today, 1), "yyyy-MM-dd HH:mm"),
-    read: true,
-  },
-  {
-    id: "m-3",
-    senderId: "user-2",
-    senderName: "Dr. Sarah Johnson",
-    recipientId: "user-1",
-    text: "Great, I have a slot tomorrow at 2:00 PM. Shall I book it for you?",
-    timestamp: format(subDays(today, 0), "yyyy-MM-dd HH:mm"),
-    read: false,
-  },
-];
-
-export const resources: Resource[] = [
-  {
-    id: "res-1",
-    title: "Managing Exam Anxiety & Panic",
-    category: "Anxiety & Stress",
-    summary: "Practical grounding techniques and breathing exercises for high-pressure academic assessments.",
-    content: "Exam anxiety is common among college students. When experiencing acute anxiety, use the 5-4-3-2-1 grounding method: identify 5 things you can see, 4 things you can touch, 3 things you can hear, 2 things you can smell, and 1 thing you can taste. Maintain steady diaphragmatic breathing with 4 seconds in, 4 seconds hold, and 4 seconds out.",
-    isPublished: true,
-    lastReviewed: "2026-01-15",
-    downloads: 342,
-    fileUrl: "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
-  },
-  {
-    id: "res-2",
-    title: "Sleep Hygiene for Better Academic Focus",
-    category: "Sleep Hygiene",
-    summary: "Evidence-based routines to improve REM sleep and cognitive performance during semesters.",
-    content: "Quality sleep is vital for memory consolidation. Avoid blue-light emitting screens 60 minutes before bed, keep your bedroom temperature around 18-20°C, and maintain a consistent sleep-wake schedule even on weekends.",
-    isPublished: true,
-    lastReviewed: "2026-01-20",
-    downloads: 518,
-    fileUrl: "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
-  },
-  {
-    id: "res-3",
-    title: "Coping with Burnout & Academic Fatigue",
-    category: "Academic Pressure",
-    summary: "Recognize the early signs of burnout and implement structured self-care boundaries.",
-    content: "Burnout manifests as emotional exhaustion, cynicism, and reduced academic efficacy. Take short 10-minute breaks every 50 minutes of studying using the Pomodoro technique. Set firm boundaries around academic work after 9 PM.",
-    isPublished: true,
-    lastReviewed: "2026-02-01",
-    downloads: 289,
-    fileUrl: "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
-  },
-];
-
-export const documents: DocumentItem[] = [
-  {
-    id: "doc-1",
-    studentName: "Arjun Mehta",
-    fileName: "Medical_Certificate_Dr_Patel.pdf",
-    uploadedAt: "2026-02-10 14:30",
-    status: "pending",
-    extractedFields: {
-      diagnosis: "Acute Viral Fever / Exhaustion",
-      recommendedRestDays: "3 Days",
-      doctorName: "Dr. R. Patel, MBBS",
-      issueDate: "2026-02-09",
-    },
-  },
-  {
-    id: "doc-2",
-    studentName: "Priya Sharma",
-    fileName: "Counseling_Referral_Form.pdf",
-    uploadedAt: "2026-02-08 11:15",
-    status: "reviewed",
-    extractedFields: {
-      diagnosis: "Situational Anxiety",
-      recommendedRestDays: "N/A",
-      doctorName: "Dr. A. Verma",
-      issueDate: "2026-02-08",
-    },
-  },
-];
 
 export const emergencyContacts: EmergencyContact[] = [
   {
@@ -276,12 +189,319 @@ export const emergencyContacts: EmergencyContact[] = [
   },
 ];
 
-export const onDutyRoster = [
-  {
-    id: "od-1",
-    date: format(today, "d MMM yyyy"),
-    counselorName: "Dr. Sarah Johnson",
-    email: "sarah.johnson@college.edu",
-    phone: "+91 (555) 0142",
-  },
-];
+export interface SeedDataBundle {
+  users: User[];
+  slots: Slot[];
+  bookings: Booking[];
+  notifications: NotificationItem[];
+  conversations: Conversation[];
+  messages: MessageItem[];
+  session_records: SessionRecordItem[];
+  documents: DocumentItem[];
+  resources: Resource[];
+  roster: RosterEntry[];
+  audit: AuditEvent[];
+}
+
+export async function buildSeedData(): Promise<SeedDataBundle> {
+  const now = new Date().toISOString();
+  const demoPassword = "password123";
+
+  const seedUserDefs: Array<{
+    id: string;
+    role: UserRole;
+    name: string;
+    email: string;
+    department: string;
+  }> = [
+    {
+      id: "user-1",
+      role: "student",
+      name: "Student Sample A",
+      email: "student@springfield.edu",
+      department: "Computer Science",
+    },
+    {
+      id: "user-5",
+      role: "student",
+      name: "Student Sample B",
+      email: "student2@springfield.edu",
+      department: "Mechanical Engineering",
+    },
+    {
+      id: "user-2",
+      role: "counselor",
+      name: "Dr. Sarah Johnson",
+      email: "sarah.johnson@springfield.edu",
+      department: "Lead Clinical Psychologist",
+    },
+    {
+      id: "user-3",
+      role: "counselor",
+      name: "Dr. Michael Chen",
+      email: "michael.chen@springfield.edu",
+      department: "Senior Counselor",
+    },
+    {
+      id: "user-4",
+      role: "admin",
+      name: "Admin Office",
+      email: "admin@springfield.edu",
+      department: "Campus Health Administration",
+    },
+  ];
+
+  const users: User[] = await Promise.all(
+    seedUserDefs.map(async (u) => {
+      const salt = generateSalt();
+      const passwordHash = await hashPassword(demoPassword, salt);
+      return {
+        ...u,
+        passwordHash,
+        salt,
+        mustChangePassword: false,
+        failedAttempts: 0,
+        lockedUntil: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+    })
+  );
+
+  const todayKey = getISTDayKeyByOffset(0);
+  const tomorrowKey = getISTDayKeyByOffset(1);
+  const dayAfterKey = getISTDayKeyByOffset(2);
+
+  const slots: Slot[] = [
+    {
+      id: "slot-1",
+      counselorId: "user-2",
+      counselorName: "Dr. Sarah Johnson",
+      startsAt: istDateTimeToUTC(tomorrowKey, "10:00"),
+      endsAt: istDateTimeToUTC(tomorrowKey, "10:45"),
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "slot-2",
+      counselorId: "user-2",
+      counselorName: "Dr. Sarah Johnson",
+      startsAt: istDateTimeToUTC(tomorrowKey, "11:00"),
+      endsAt: istDateTimeToUTC(tomorrowKey, "11:45"),
+      status: "booked",
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "slot-3",
+      counselorId: "user-2",
+      counselorName: "Dr. Sarah Johnson",
+      startsAt: istDateTimeToUTC(tomorrowKey, "14:00"),
+      endsAt: istDateTimeToUTC(tomorrowKey, "14:45"),
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "slot-4",
+      counselorId: "user-3",
+      counselorName: "Dr. Michael Chen",
+      startsAt: istDateTimeToUTC(tomorrowKey, "15:00"),
+      endsAt: istDateTimeToUTC(tomorrowKey, "15:45"),
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "slot-5",
+      counselorId: "user-2",
+      counselorName: "Dr. Sarah Johnson",
+      startsAt: istDateTimeToUTC(dayAfterKey, "10:00"),
+      endsAt: istDateTimeToUTC(dayAfterKey, "10:45"),
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "slot-6",
+      counselorId: "user-2",
+      counselorName: "Dr. Sarah Johnson",
+      startsAt: istDateTimeToUTC(todayKey, "16:30"),
+      endsAt: istDateTimeToUTC(todayKey, "17:15"),
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  const bookings: Booking[] = [
+    {
+      id: "booking-1",
+      slotId: "slot-2",
+      studentId: "user-1",
+      studentName: "Student Sample A",
+      counselorId: "user-2",
+      counselorName: "Dr. Sarah Johnson",
+      startsAt: slots[1].startsAt,
+      endsAt: slots[1].endsAt,
+      status: "approved",
+      requestNote: "Sample note: Initial consultation regarding exam stress.",
+      createdAt: now,
+      updatedAt: now,
+      decidedAt: now,
+    },
+    {
+      id: "booking-2",
+      slotId: "slot-3",
+      studentId: "user-5",
+      studentName: "Student Sample B",
+      counselorId: "user-2",
+      counselorName: "Dr. Sarah Johnson",
+      startsAt: slots[2].startsAt,
+      endsAt: slots[2].endsAt,
+      status: "requested",
+      requestNote: "Sample note: Requesting time management guidance.",
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  const conversations: Conversation[] = [
+    {
+      id: "conv-1",
+      studentId: "user-1",
+      studentName: "Student Sample A",
+      counselorId: "user-2",
+      counselorName: "Dr. Sarah Johnson",
+      participants: [
+        { userId: "user-1", lastReadAt: now },
+        { userId: "user-2", lastReadAt: now },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  const messages: MessageItem[] = [
+    {
+      id: "msg-1",
+      conversationId: "conv-1",
+      senderId: "user-2",
+      senderName: "Dr. Sarah Johnson",
+      body: "Sample message: Your appointment for tomorrow at 11:00 IST is confirmed.",
+      sentAt: now,
+    },
+  ];
+
+  const notifications: NotificationItem[] = [
+    {
+      id: "notif-1",
+      userId: "user-1",
+      type: "booking_approved",
+      message: "Your consultation with Dr. Sarah Johnson is approved.",
+      bookingId: "booking-1",
+      readAt: null,
+      createdAt: now,
+    },
+  ];
+
+  const session_records: SessionRecordItem[] = [];
+
+  const documents: DocumentItem[] = [
+    {
+      id: "doc-1",
+      uploadedById: "user-2",
+      studentRef: "SAMPLE-STU-001",
+      docType: "Medical Certificate",
+      fileName: "Sample_Medical_Certificate.pdf",
+      extracted: {
+        studentName: "Student Sample A",
+        studentId: "SAMPLE-STU-001",
+        docType: "Medical Certificate",
+        issueDate: "2026-02-09",
+        notes: "Sample extraction. Check every field.",
+      },
+      status: "uploaded",
+      fileRefId: "missing-sample-file",
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  const resources: Resource[] = [
+    {
+      id: "res-1",
+      title: "Managing Exam Anxiety & Panic",
+      category: "Anxiety & Stress",
+      summary: "Practical grounding techniques and breathing exercises for high-pressure academic assessments.",
+      body: "Exam anxiety is common among college students. When experiencing acute anxiety, use the 5-4-3-2-1 grounding method: identify 5 things you can see, 4 things you can touch, 3 things you can hear, 2 things you can smell, and 1 thing you can taste. Maintain steady diaphragmatic breathing with 4 seconds in, 4 seconds hold, and 4 seconds out.",
+      published: true,
+      lastReviewedAt: "2026-01-15",
+      downloads: 342,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "res-2",
+      title: "Sleep Hygiene for Better Academic Focus",
+      category: "Sleep Hygiene",
+      summary: "Evidence-based routines to improve REM sleep and cognitive performance during semesters.",
+      body: "Quality sleep is vital for memory consolidation. Avoid blue-light emitting screens 60 minutes before bed, keep your bedroom temperature around 18-20°C, and maintain a consistent sleep-wake schedule even on weekends.",
+      published: true,
+      lastReviewedAt: "2026-01-20",
+      downloads: 518,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "res-3",
+      title: "Coping with Burnout & Academic Fatigue",
+      category: "Academic Pressure",
+      summary: "Recognize the early signs of burnout and implement structured self-care boundaries.",
+      body: "Burnout manifests as emotional exhaustion, cynicism, and reduced academic efficacy. Take short 10-minute breaks every 50 minutes of studying using the Pomodoro technique. Set firm boundaries around academic work after 9 PM.",
+      published: true,
+      lastReviewedAt: "2026-02-01",
+      downloads: 289,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  const roster: RosterEntry[] = [
+    {
+      id: "roster-1",
+      counselorId: "user-2",
+      name: "Dr. Sarah Johnson",
+      phone: "+91 (555) 0142",
+      onDuty: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "roster-2",
+      counselorId: "user-3",
+      name: "Dr. Michael Chen",
+      phone: "+91 (555) 0188",
+      onDuty: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+
+  const audit: AuditEvent[] = [];
+
+  return {
+    users,
+    slots,
+    bookings,
+    notifications,
+    conversations,
+    messages,
+    session_records,
+    documents,
+    resources,
+    roster,
+    audit,
+  };
+}

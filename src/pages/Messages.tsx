@@ -1,112 +1,256 @@
-import { useState, useEffect, useRef } from "react";
-import { Send, User } from "lucide-react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { Link } from "react-router-dom";
+import { Send, User, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { MessageBubble } from "@/components/MessageBubble";
-import { messages as sampleMessages, type MessageItem } from "@/data/sampleData";
-import { getMessages, sendMessage } from "@/lib/api";
+import { EmptyState } from "@/components/EmptyState";
+import {
+  getMessages,
+  listConversations,
+  markRead,
+  sendMessage,
+  type ConversationView,
+} from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
+import { subscribeToStore } from "@/lib/store";
+import { formatISTDateTime } from "@/lib/time";
+import type { MessageItem } from "@/data/sampleData";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 export default function Messages() {
   const user = getCurrentUser();
+  const [conversations, setConversations] = useState<ConversationView[]>([]);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [msgList, setMsgList] = useState<MessageItem[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [loading, setLoading] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  const loadConversations = useCallback(async () => {
+    if (!user.id) return;
+    try {
+      const list = await listConversations(user.id);
+      setConversations(list);
+      setActiveConvId((prev) => {
+        if (prev && list.some((c) => c.id === prev)) return prev;
+        return list[0]?.id ?? null;
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load conversations");
+    } finally {
+      setLoading(false);
+    }
+  }, [user.id]);
+
+  const loadMessages = useCallback(async () => {
+    if (!user.id || !activeConvId) {
+      setMsgList([]);
+      return;
+    }
+    try {
+      const msgs = await getMessages(user.id, activeConvId);
+      setMsgList(msgs);
+      await markRead(user.id, activeConvId);
+      // Refresh unread counts locally
+      setConversations((prev) =>
+        prev.map((c) => (c.id === activeConvId ? { ...c, unreadCount: 0 } : c))
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load messages");
+    }
+  }, [user.id, activeConvId]);
+
   useEffect(() => {
-    getMessages().then((data) => {
-      setMsgList(data);
+    loadConversations();
+    return subscribeToStore((cols) => {
+      if (cols.includes("conversations") || cols.includes("messages") || cols.includes("bookings")) {
+        loadConversations();
+      }
     });
-  }, []);
+  }, [loadConversations]);
+
+  useEffect(() => {
+    loadMessages();
+  }, [loadMessages]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [msgList]);
 
+  const activeConv = conversations.find((c) => c.id === activeConvId) ?? null;
+  const partnerName = activeConv
+    ? user.role === "student"
+      ? activeConv.counselorName
+      : activeConv.studentName
+    : "";
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim()) return;
+    if (!input.trim() || !activeConv || !user.id || !activeConv.canSend) return;
 
     const text = input.trim();
     setInput("");
     setSending(true);
 
     try {
-      const newMsg = await sendMessage({
-        senderId: user.id,
-        senderName: user.name,
-        recipientId: "user-2",
-        text,
-      });
+      const newMsg = await sendMessage(user.id, activeConv.id, text);
       setMsgList((prev) => [...prev, newMsg]);
-    } catch {
-      toast.error("Failed to send message");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to send message");
+      setInput(text);
     } finally {
       setSending(false);
     }
   };
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto h-[calc(100vh-10rem)] flex flex-col">
+    <div className="space-y-4 max-w-5xl mx-auto">
       <div>
         <h1 className="text-2xl md:text-3xl font-heading font-bold text-[#1B2F3A]">
-          Secure Counselor Messaging
+          Messaging
         </h1>
         <p className="text-slate-600 text-sm mt-1">
-          Direct, encrypted communication with your assigned campus counselor.
+          Direct communication for approved and completed appointments.
         </p>
       </div>
 
-      <Card className="rounded-2xl border-[#D4E4E1] shadow-sm flex-1 flex flex-col overflow-hidden">
-        <CardHeader className="border-b border-[#D4E4E1] py-4 bg-[#EEF5F4]/40">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shadow-sm">
-              <User className="w-5 h-5" />
-            </div>
-            <div>
-              <CardTitle className="text-base font-heading text-[#1B2F3A]">
-                Dr. Sarah Johnson
-              </CardTitle>
-              <p className="text-xs text-slate-600">Lead Clinical Psychologist • Online</p>
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
-          {msgList.map((msg) => (
-            <MessageBubble
-              key={msg.id}
-              text={msg.text}
-              timestamp={msg.timestamp}
-              isSender={msg.senderId === user.id}
-              senderName={msg.senderName}
-              read={msg.read}
-            />
-          ))}
-          <div ref={messagesEndRef} />
-        </CardContent>
-
-        <div className="p-4 border-t border-[#D4E4E1] bg-white">
-          <form onSubmit={handleSend} className="flex gap-2">
-            <Input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Type your confidential message..."
-              className="bg-[#EEF5F4]/50 border-[#D4E4E1] rounded-xl flex-1"
-            />
-            <Button
-              type="submit"
-              disabled={sending || !input.trim()}
-              className="bg-teal-700 hover:bg-teal-800 text-white rounded-xl px-5"
-            >
-              <Send className="w-4 h-4" />
-            </Button>
-          </form>
+      {/* Persistent Emergency Notice */}
+      <div className="bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900">
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
+          <span>
+            <strong>Chat is not for emergencies.</strong> In an emergency, use Emergency Help.
+          </span>
         </div>
-      </Card>
+        <Link
+          to="/emergency"
+          className="font-semibold text-rose-800 underline hover:text-rose-950"
+        >
+          Open Emergency Help &rarr;
+        </Link>
+      </div>
+
+      {loading ? (
+        <p className="text-sm text-slate-500">Loading conversations...</p>
+      ) : conversations.length === 0 ? (
+        <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+          <CardContent className="py-10">
+            <EmptyState
+              title="No active conversations"
+              description="Conversations are created automatically once a counseling slot is approved."
+            />
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 h-[calc(100vh-18rem)] min-h-[420px]">
+          {/* Participant List */}
+          <Card className="rounded-2xl border-[#D4E4E1] shadow-sm overflow-hidden flex flex-col">
+            <CardHeader className="py-3.5 px-4 border-b border-[#D4E4E1] bg-[#EEF5F4]/40">
+              <CardTitle className="text-sm font-heading text-[#1B2F3A]">
+                Conversations ({conversations.length})
+              </CardTitle>
+            </CardHeader>
+            <div className="flex-1 overflow-y-auto divide-y divide-[#D4E4E1]">
+              {conversations.map((conv) => {
+                const name = user.role === "student" ? conv.counselorName : conv.studentName;
+                const isSelected = conv.id === activeConvId;
+                return (
+                  <button
+                    key={conv.id}
+                    onClick={() => setActiveConvId(conv.id)}
+                    className={cn(
+                      "w-full text-left px-4 py-3.5 flex items-center justify-between gap-2 transition-colors",
+                      isSelected ? "bg-teal-50 border-l-4 border-l-teal-700" : "hover:bg-slate-50"
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#1B2F3A] truncate">{name}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {conv.canSend ? "Active thread" : "Messaging disabled"}
+                      </p>
+                    </div>
+                    {conv.unreadCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-teal-700 text-white text-[10px] font-bold">
+                        {conv.unreadCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+
+          {/* Active Chat */}
+          <Card className="rounded-2xl border-[#D4E4E1] shadow-sm md:col-span-2 flex flex-col overflow-hidden">
+            {activeConv ? (
+              <>
+                <CardHeader className="border-b border-[#D4E4E1] py-3.5 bg-[#EEF5F4]/40">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shadow-sm">
+                      <User className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <CardTitle className="text-base font-heading text-[#1B2F3A]">
+                        {partnerName}
+                      </CardTitle>
+                      <p className="text-xs text-slate-600">
+                        {activeConv.canSend ? "Consultation thread" : activeConv.blockReason}
+                      </p>
+                    </div>
+                  </div>
+                </CardHeader>
+
+                <CardContent className="flex-1 overflow-y-auto p-4 md:p-6 space-y-3">
+                  {msgList.length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-8">
+                      No messages yet. Start the conversation below.
+                    </p>
+                  ) : (
+                    msgList.map((msg) => (
+                      <MessageBubble
+                        key={msg.id}
+                        text={msg.body}
+                        timestamp={formatISTDateTime(msg.sentAt)}
+                        isSender={msg.senderId === user.id}
+                        senderName={msg.senderName}
+                      />
+                    ))
+                  )}
+                  <div ref={messagesEndRef} />
+                </CardContent>
+
+                <div className="p-4 border-t border-[#D4E4E1] bg-white">
+                  {!activeConv.canSend ? (
+                    <p className="text-xs text-rose-700 text-center py-2 font-medium">
+                      {activeConv.blockReason}
+                    </p>
+                  ) : (
+                    <form onSubmit={handleSend} className="flex gap-2">
+                      <Input
+                        value={input}
+                        onChange={(e) => setInput(e.target.value)}
+                        placeholder="Type your message (sample data only)..."
+                        className="bg-[#EEF5F4]/50 border-[#D4E4E1] rounded-xl flex-1"
+                      />
+                      <Button
+                        type="submit"
+                        disabled={sending || !input.trim()}
+                        className="bg-teal-700 hover:bg-teal-800 text-white rounded-xl px-5"
+                      >
+                        <Send className="w-4 h-4" />
+                      </Button>
+                    </form>
+                  )}
+                </div>
+              </>
+            ) : null}
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

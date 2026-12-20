@@ -1,22 +1,31 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { BookOpen, Download, Search, CheckCircle } from "lucide-react";
+import { BookOpen, Search, CheckCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { resources, type Resource } from "@/data/sampleData";
-import { getAllResources } from "@/lib/api";
+import { listResources } from "@/lib/api";
+import { getCurrentUser } from "@/lib/auth";
+import { subscribeToStore } from "@/lib/store";
+import type { Resource } from "@/data/sampleData";
 
 export default function Resources() {
+  const user = getCurrentUser();
   const [resourcesList, setResourcesList] = useState<Resource[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
 
+  const loadData = useCallback(async () => {
+    const data = await listResources(user.id);
+    setResourcesList(data.filter((r) => r.published));
+    setLoading(false);
+  }, [user.id]);
+
   useEffect(() => {
-    getAllResources().then((data) => {
-      setResourcesList(data.filter((r) => r.isPublished));
-      setLoading(false);
+    loadData();
+    return subscribeToStore((cols) => {
+      if (cols.includes("resources")) loadData();
     });
-  }, []);
+  }, [loadData]);
 
   const filtered = resourcesList.filter(
     (r) =>
@@ -58,30 +67,31 @@ export default function Resources() {
                     <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
                       {res.category}
                     </span>
-                    <div className="flex items-center gap-1 text-[11px] text-emerald-700 font-medium">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium">
                       <CheckCircle className="w-3.5 h-3.5" />
-                      <span>Verified</span>
-                    </div>
+                      Published
+                    </span>
                   </div>
                   <CardTitle className="text-lg font-heading text-[#1B2F3A] group-hover:text-teal-700 transition-colors">
                     {res.title}
                   </CardTitle>
-                  <CardDescription className="text-slate-600 text-xs line-clamp-2 mt-1">
+                  <CardDescription className="text-slate-600 text-xs line-clamp-3 mt-1">
                     {res.summary}
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="pt-0 flex items-center justify-between text-xs text-slate-500 border-t border-[#D4E4E1] mt-4 pt-3">
-                  <span>Reviewed: {res.lastReviewed}</span>
-                  <span className="font-medium text-teal-700 group-hover:underline">Read Guide &rarr;</span>
+                <CardContent className="pt-0 flex items-center justify-between text-xs text-slate-500">
+                  <span>Last reviewed: {res.lastReviewedAt}</span>
+                  <span className="inline-flex items-center gap-1 text-teal-700 font-medium">
+                    <BookOpen className="w-3.5 h-3.5" />
+                    Read
+                  </span>
                 </CardContent>
               </Card>
             </Link>
           ))}
         </div>
       ) : (
-        <div className="text-center py-12 text-slate-500 text-sm">
-          No wellness resources found matching your search.
-        </div>
+        <p className="text-sm text-slate-500">No matching resources found.</p>
       )}
     </div>
   );

@@ -1,15 +1,30 @@
+import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, BookOpen, Download, FileText, CheckCircle } from "lucide-react";
+import { ArrowLeft, Download, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { resources } from "@/data/sampleData";
+import { listResources } from "@/lib/api";
+import { getCurrentUser } from "@/lib/auth";
+import type { Resource } from "@/data/sampleData";
 import { toast } from "sonner";
 
 export default function ResourceDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const user = getCurrentUser();
+  const [resource, setResource] = useState<Resource | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const resource = resources.find((r) => r.id === id);
+  useEffect(() => {
+    listResources(user.id).then((list) => {
+      setResource(list.find((r) => r.id === id) ?? null);
+      setLoading(false);
+    });
+  }, [id, user.id]);
+
+  if (loading) {
+    return <p className="text-sm text-slate-500 py-8">Loading resource...</p>;
+  }
 
   if (!resource) {
     return (
@@ -27,7 +42,7 @@ export default function ResourceDetail() {
   }
 
   const handleDownload = () => {
-    toast.success(`Downloading ${resource.title}.pdf`);
+    toast.success(`Preparing ${resource.title} summary`);
   };
 
   return (
@@ -56,7 +71,7 @@ export default function ResourceDetail() {
             {resource.title}
           </CardTitle>
           <CardDescription className="text-sm text-slate-600">
-            Last reviewed: {resource.lastReviewed} • {resource.downloads} student downloads
+            Last reviewed: {resource.lastReviewedAt} • {resource.downloads} student downloads
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -66,7 +81,7 @@ export default function ResourceDetail() {
           </div>
 
           <div className="prose prose-slate max-w-none text-slate-700 leading-relaxed space-y-4">
-            <p>{resource.content}</p>
+            <p>{resource.body}</p>
           </div>
 
           <div className="pt-6 border-t border-[#D4E4E1] flex justify-end">
@@ -75,7 +90,7 @@ export default function ResourceDetail() {
               className="bg-teal-700 hover:bg-teal-800 text-white rounded-xl gap-2 font-semibold"
             >
               <Download className="w-4 h-4" />
-              <span>Download PDF Guide</span>
+              <span>Download Guide</span>
             </Button>
           </div>
         </CardContent>
