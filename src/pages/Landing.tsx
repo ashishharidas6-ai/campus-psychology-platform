@@ -71,20 +71,20 @@ export default function Landing() {
       <DemoBanner />
 
       {/* Header */}
-      <header className="border-b border-[#D4E4E1] px-4 md:px-12 h-20 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-teal-700 text-white flex items-center justify-center shadow-sm">
-            <Brain className="w-6 h-6" />
+      <header className="border-b border-[#D4E4E1] px-3 md:px-12 h-20 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-2xl bg-teal-700 text-white flex items-center justify-center shadow-sm shrink-0">
+            <Brain className="w-5 h-5" />
           </div>
-          <div>
-            <span className="font-heading font-bold text-base md:text-lg text-[#1B2F3A] block">
-              Campus Psychology Consultation Platform
+          <div className="min-w-0">
+            <span className="font-heading font-bold text-xs md:text-lg text-[#1B2F3A] block truncate">
+              Campus Psychology Platform
             </span>
-            <span className="text-xs text-slate-500">Confidential Counseling & Wellness</span>
+            <span className="text-[11px] md:text-xs text-slate-500 block truncate">Confidential Counseling</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2 shrink-0">
           <EmergencyHeader />
         </div>
       </header>
@@ -92,12 +92,12 @@ export default function Landing() {
       {/* Hero Section */}
       <section className="flex-1 max-w-6xl w-full mx-auto px-4 md:px-8 py-12 md:py-20 flex flex-col items-center text-center space-y-8">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#EEF5F4] border border-[#D4E4E1] text-teal-800 text-xs font-semibold">
-          <Shield className="w-4 h-4 text-teal-700" />
-          <span>Campus Psychology Consultation Platform • IST (Asia/Kolkata)</span>
+          <Shield className="w-4 h-4 text-teal-700 shrink-0" />
+          <span className="truncate">Campus Psychology Consultation • IST</span>
         </div>
 
         <div className="space-y-4 max-w-3xl">
-          <h1 className="text-4xl md:text-6xl font-heading font-bold text-[#1B2F3A] leading-tight">
+          <h1 className="text-3xl md:text-6xl font-heading font-bold text-[#1B2F3A] leading-tight">
             Your Safe Space for Wellness & Counseling Support
           </h1>
           <p className="text-base md:text-lg text-slate-600 leading-relaxed">
