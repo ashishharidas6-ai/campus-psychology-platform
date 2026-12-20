@@ -513,23 +513,35 @@ export async function cancelBooking(actorId: string, bookingId: string): Promise
 }
 
 export async function listBookingsFor(userId: string): Promise<Booking[]> {
-  return withTransaction(["users", "bookings", "notifications"], (draft) => {
-    const user = requireUser(draft.users, userId);
-    const nowIso = new Date().toISOString();
-    expirePastRequestsInDraft(draft.bookings, draft.notifications, nowIso);
+  const [users, existingBookings] = await Promise.all([
+    readCollection("users"),
+    readCollection("bookings"),
+  ]);
+  const user = requireUser(users, userId);
+  const nowMs = Date.now();
+  const hasExpired = existingBookings.some(
+    (b) => b.status === "requested" && new Date(b.startsAt).getTime() <= nowMs
+  );
 
-    if (user.role === "student") {
-      return draft.bookings
-        .filter((b) => b.studentId === userId)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    }
-    if (user.role === "counselor") {
-      return draft.bookings
-        .filter((b) => b.counselorId === userId)
-        .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-    }
-    return [...draft.bookings].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  });
+  const bookings = hasExpired
+    ? await withTransaction(["users", "bookings", "notifications"], (draft) => {
+        requireUser(draft.users, userId);
+        expirePastRequestsInDraft(draft.bookings, draft.notifications, new Date().toISOString());
+        return draft.bookings;
+      })
+    : existingBookings;
+
+  if (user.role === "student") {
+    return bookings
+      .filter((b) => b.studentId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  if (user.role === "counselor") {
+    return bookings
+      .filter((b) => b.counselorId === userId)
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  }
+  return [...bookings].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export interface PendingSlotGroup {
@@ -538,31 +550,44 @@ export interface PendingSlotGroup {
 }
 
 export async function listPendingBySlot(counselorId: string): Promise<PendingSlotGroup[]> {
-  return withTransaction(["users", "slots", "bookings", "notifications"], (draft) => {
-    requireRole(draft.users, counselorId, ["counselor"]);
-    const nowIso = new Date().toISOString();
-    expirePastRequestsInDraft(draft.bookings, draft.notifications, nowIso);
+  const [users, slots, existingBookings] = await Promise.all([
+    readCollection("users"),
+    readCollection("slots"),
+    readCollection("bookings"),
+  ]);
+  requireRole(users, counselorId, ["counselor"]);
+  const nowMs = Date.now();
+  const hasExpired = existingBookings.some(
+    (b) => b.status === "requested" && new Date(b.startsAt).getTime() <= nowMs
+  );
 
-    const pending = draft.bookings.filter(
-      (b) => b.counselorId === counselorId && b.status === "requested"
-    );
+  const bookings = hasExpired
+    ? await withTransaction(["users", "bookings", "notifications"], (draft) => {
+        requireRole(draft.users, counselorId, ["counselor"]);
+        expirePastRequestsInDraft(draft.bookings, draft.notifications, new Date().toISOString());
+        return draft.bookings;
+      })
+    : existingBookings;
 
-    const bySlot = new Map<string, Booking[]>();
-    for (const req of pending) {
-      const list = bySlot.get(req.slotId) ?? [];
-      list.push(req);
-      bySlot.set(req.slotId, list);
+  const pending = bookings.filter(
+    (b) => b.counselorId === counselorId && b.status === "requested"
+  );
+
+  const bySlot = new Map<string, Booking[]>();
+  for (const req of pending) {
+    const list = bySlot.get(req.slotId) ?? [];
+    list.push(req);
+    bySlot.set(req.slotId, list);
+  }
+
+  const groups: PendingSlotGroup[] = [];
+  for (const [slotId, requests] of bySlot.entries()) {
+    const slot = slots.find((s) => s.id === slotId);
+    if (slot) {
+      groups.push({ slot, requests });
     }
-
-    const groups: PendingSlotGroup[] = [];
-    for (const [slotId, requests] of bySlot.entries()) {
-      const slot = draft.slots.find((s) => s.id === slotId);
-      if (slot) {
-        groups.push({ slot, requests });
-      }
-    }
-    return groups.sort((a, b) => a.slot.startsAt.localeCompare(b.slot.startsAt));
-  });
+  }
+  return groups.sort((a, b) => a.slot.startsAt.localeCompare(b.slot.startsAt));
 }
 
 export async function listNotifications(userId: string): Promise<NotificationItem[]> {

@@ -166,9 +166,11 @@ export async function withTransaction<K extends CollectionName, R>(
   for (let attempt = 0; attempt < 2; attempt++) {
     const startVersion = getTxVersion();
     const draft = {} as Pick<SeedDataBundle, K>;
+    const originalRaw = {} as Record<K, string | null>;
 
     for (const name of names) {
       const raw = getStorageItem(`${PREFIX}${name}`);
+      originalRaw[name] = raw;
       draft[name] = (raw ? JSON.parse(raw) : []) as SeedDataBundle[K];
     }
 
@@ -181,24 +183,34 @@ export async function withTransaction<K extends CollectionName, R>(
       throw new StoreConflictError();
     }
 
-    // Quota guard (4 MB limit across written collections)
+    // Detect actually changed collections so read-only transactions never trigger store broadcasts
     const serialized = {} as Record<K, string>;
+    const changedCollections: K[] = [];
     let totalBytes = 0;
     for (const name of names) {
       const json = JSON.stringify(draft[name]);
       serialized[name] = json;
       totalBytes += json.length * 2; // UTF-16 estimate
+      if (json !== originalRaw[name]) {
+        changedCollections.push(name);
+      }
     }
+
+    if (changedCollections.length === 0) {
+      return result;
+    }
+
+    // Quota guard (4 MB limit across written collections)
     if (totalBytes > MAX_JSON_BYTES) {
       throw new StoreQuotaError();
     }
 
-    // Commit
-    for (const name of names) {
+    // Commit only changed collections
+    for (const name of changedCollections) {
       setStorageItem(`${PREFIX}${name}`, serialized[name]);
     }
     setStorageItem(TX_VERSION_KEY, String(startVersion + 1));
-    broadcastUpdate(names);
+    broadcastUpdate(changedCollections);
     return result;
   }
 
