@@ -101,7 +101,7 @@ export default function Landing() {
             Your Safe Space for Wellness & Counseling Support
           </h1>
           <p className="text-base md:text-lg text-slate-600 leading-relaxed">
-            Connect with campus counselors, schedule 3-day rolling appointments, and access mental health resources in IST timezone.
+            Connect with campus counselors, schedule 3-day rolling appointments, and access mental health resources.
           </p>
         </div>
 
