@@ -30,7 +30,7 @@ export default function EmergencyHelp() {
         <div className="max-w-3xl mx-auto space-y-6">
           <div className="flex items-center justify-between">
             <Link
-              to="/"
+              to="/messages"
               className="inline-flex items-center gap-2 text-sm font-medium text-[#1B2F3A] hover:text-teal-700 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
