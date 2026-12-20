@@ -6,10 +6,20 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { DemoBanner } from "@/components/DemoBanner";
 import { emergencyContacts, type RosterEntry } from "@/data/sampleData";
 import { listRoster } from "@/lib/api";
+import { getSession } from "@/lib/auth";
 import { subscribeToStore } from "@/lib/store";
 
 export default function EmergencyHelp() {
   const [onDutyCounselors, setOnDutyCounselors] = useState<RosterEntry[]>([]);
+  const user = getSession();
+
+  const getDashboardPath = () => {
+    if (!user) return "/";
+    if (user.role === "student") return "/student/dashboard";
+    if (user.role === "counselor") return "/counselor/dashboard";
+    if (user.role === "admin") return "/admin";
+    return "/";
+  };
 
   const loadRoster = useCallback(async () => {
     const entries = await listRoster();
@@ -30,11 +40,11 @@ export default function EmergencyHelp() {
         <div className="max-w-3xl mx-auto space-y-6">
           <div className="flex items-center justify-between">
             <Link
-              to="/messages"
+              to={getDashboardPath()}
               className="inline-flex items-center gap-2 text-sm font-medium text-[#1B2F3A] hover:text-teal-700 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Back to Home</span>
+              <span>{user ? `Back to ${user.role === "admin" ? "Admin Console" : "Dashboard"}` : "Back to Home"}</span>
             </Link>
             <div className="flex items-center gap-2 text-rose-600 font-semibold text-xs bg-rose-50 px-3 py-1 rounded-full border border-rose-200">
               <ShieldAlert className="w-4 h-4" />
