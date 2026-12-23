@@ -23,6 +23,13 @@ type DbUser = {
   name: string;
   email: string;
   department?: string | null;
+  firstname?: string | null;
+  lastname?: string | null;
+  year?: number | null;
+  semester?: number | null;
+  batch?: string | null;
+  registration_completed?: boolean | null;
+  avatar_url?: string | null;
   password_hash: string;
   salt: string;
   must_change_password: boolean;
@@ -163,6 +170,13 @@ function toPublicUserFromDb(row: DbUser): PublicUser {
     name: row.name,
     email: row.email,
     department: row.department ?? undefined,
+    firstname: row.firstname ?? undefined,
+    lastname: row.lastname ?? undefined,
+    year: row.year ?? undefined,
+    semester: row.semester ?? undefined,
+    batch: row.batch ?? undefined,
+    registrationCompleted: row.registration_completed ?? false,
+    avatarUrl: row.avatar_url ?? undefined,
     mustChangePassword: row.must_change_password,
     failedAttempts: row.failed_attempts,
     lockedUntil: row.locked_until,
@@ -2066,3 +2080,108 @@ export async function resetDemoData(adminId: string): Promise<void> {
 }
 
 export type { AuditEvent } from "@/data/sampleData";
+
+export async function findUserByIdOrEmail(
+  id?: string,
+  email?: string
+): Promise<PublicUser | null> {
+  if (id) {
+    const { data } = await supabase
+      .from("users")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+    if (data) return toPublicUserFromDb(data as DbUser);
+  }
+  if (email) {
+    const { data } = await supabase
+      .from("users")
+      .select("*")
+      .eq("email", email.trim().toLowerCase())
+      .maybeSingle();
+    if (data) return toPublicUserFromDb(data as DbUser);
+  }
+  return null;
+}
+
+export interface StudentRegistrationPayload {
+  id: string;
+  email: string;
+  firstname: string;
+  lastname: string;
+  year: number;
+  semester: number;
+  batch: string;
+  avatarUrl?: string;
+}
+
+export async function upsertStudentProfile(
+  payload: StudentRegistrationPayload
+): Promise<PublicUser> {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+  const fullName = `${payload.firstname.trim()} ${payload.lastname.trim()}`.trim();
+  const nowIso = new Date().toISOString();
+
+  const { data: existing } = await supabase
+    .from("users")
+    .select("*")
+    .eq("id", payload.id)
+    .maybeSingle();
+
+  if (existing) {
+    const { data: updated, error } = await supabase
+      .from("users")
+      .update({
+        name: fullName,
+        email: normalizedEmail,
+        firstname: payload.firstname.trim(),
+        lastname: payload.lastname.trim(),
+        year: payload.year,
+        semester: payload.semester,
+        batch: payload.batch.trim(),
+        avatar_url: payload.avatarUrl ?? null,
+        registration_completed: true,
+        updated_at: nowIso,
+      })
+      .eq("id", payload.id)
+      .select("*")
+      .single();
+
+    if (error || !updated) {
+      throw new ApiError("Validation", error?.message || "Failed to update student profile.");
+    }
+    return toPublicUserFromDb(updated as DbUser);
+  }
+
+  const { data: inserted, error } = await supabase
+    .from("users")
+    .insert({
+      id: payload.id,
+      role: "student",
+      name: fullName,
+      email: normalizedEmail,
+      department: `Batch ${payload.batch.trim()} • Year ${payload.year}`,
+      firstname: payload.firstname.trim(),
+      lastname: payload.lastname.trim(),
+      year: payload.year,
+      semester: payload.semester,
+      batch: payload.batch.trim(),
+      avatar_url: payload.avatarUrl ?? null,
+      registration_completed: true,
+      password_hash: "",
+      salt: "",
+      must_change_password: false,
+      failed_attempts: 0,
+      locked_until: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    })
+    .select("*")
+    .single();
+
+  if (error || !inserted) {
+    throw new ApiError("Validation", error?.message || "Failed to save student profile.");
+  }
+
+  return toPublicUserFromDb(inserted as DbUser);
+}

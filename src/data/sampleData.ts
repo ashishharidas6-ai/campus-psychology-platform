@@ -9,6 +9,13 @@ export interface User {
   name: string;
   email: string;
   department?: string;
+  firstname?: string;
+  lastname?: string;
+  year?: number;
+  semester?: number;
+  batch?: string;
+  registrationCompleted?: boolean;
+  avatarUrl?: string;
   passwordHash: string;
   salt: string;
   mustChangePassword: boolean;

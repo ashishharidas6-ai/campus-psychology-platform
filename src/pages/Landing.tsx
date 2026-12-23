@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Brain, Shield, Calendar, UserCheck, ArrowRight, Lock, Mail, Info } from "lucide-react";
+import { Brain, Shield, Calendar, UserCheck, ArrowRight, Lock, Mail, Info, Chrome } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmergencyHeader } from "@/components/EmergencyHeader";
 import { DemoBanner } from "@/components/DemoBanner";
-import { signIn } from "@/lib/auth";
+import { signIn, signInWithGoogle } from "@/lib/auth";
 import { toast } from "sonner";
 
 export default function Landing() {
@@ -19,6 +19,20 @@ export default function Landing() {
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const handleGoogleSignIn = async () => {
+    setErrorMsg(null);
+    setGoogleLoading(true);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unable to start Google Sign-In";
+      setErrorMsg(msg);
+      toast.error(msg);
+      setGoogleLoading(false);
+    }
+  };
 
   const openLogin = (portal: "student" | "counselor" | "admin") => {
     setSelectedPortal(portal);
@@ -117,12 +131,21 @@ export default function Landing() {
                 Request open slots, message counselors, and explore wellness guides.
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-2.5">
               <Button
-                onClick={() => openLogin("student")}
+                onClick={handleGoogleSignIn}
+                disabled={googleLoading}
                 className="w-full bg-teal-700 hover:bg-teal-800 text-white rounded-xl gap-2 font-semibold shadow-sm"
               >
-                <span>Student Sign In</span>
+                <Chrome className="w-4 h-4" />
+                <span>{googleLoading ? "Connecting..." : "Google (@tkmce.ac.in)"}</span>
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => openLogin("student")}
+                className="w-full border-[#D4E4E1] bg-white hover:bg-slate-50 text-[#1B2F3A] rounded-xl gap-2 font-semibold"
+              >
+                <span>Demo / Email Sign In</span>
                 <ArrowRight className="w-4 h-4" />
               </Button>
             </CardContent>
@@ -185,6 +208,33 @@ export default function Landing() {
           </DialogHeader>
 
           <form onSubmit={handleLoginSubmit} className="space-y-4 mt-2">
+            {selectedPortal === "student" && (
+              <div className="space-y-3 pb-2 border-b border-[#D4E4E1]">
+                <Button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={googleLoading}
+                  className="w-full bg-teal-700 hover:bg-teal-800 text-white rounded-xl gap-2 text-xs font-semibold"
+                >
+                  <Chrome className="w-4 h-4" />
+                  <span>{googleLoading ? "Redirecting to Google..." : "Continue with Google (@tkmce.ac.in)"}</span>
+                </Button>
+                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                  <span>First time here?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginModalOpen(false);
+                      navigate("/register");
+                    }}
+                    className="text-teal-700 hover:underline font-semibold"
+                  >
+                    Register with @tkmce.ac.in OTP
+                  </button>
+                </div>
+              </div>
+            )}
+
             {errorMsg && (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
                 {errorMsg}

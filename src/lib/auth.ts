@@ -1,8 +1,16 @@
 import type { PublicUser, User, UserRole } from "@/data/sampleData";
 import { generateSalt, hashPassword, verifyPassword } from "@/lib/crypto";
 import { readCollection, withTransaction } from "@/lib/store";
+import { supabase } from "@/integrations/supabase/client";
+import { sendOtpEmail } from "@/lib/email";
+import { findUserByIdOrEmail, upsertStudentProfile } from "@/lib/supabaseApi";
 
 export type { PublicUser, User, UserRole };
+
+export const ALLOWED_CAMPUS_DOMAIN = "tkmce.ac.in";
+const OTP_STORAGE_KEY = "campus_care_reg_otp";
+const PENDING_GOOGLE_KEY = "campus_care_pending_google";
+const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
 
 const SESSION_KEY = "campus_care_v2_session";
 const LOCKOUT_MS = 5 * 60 * 1000; // 5 minutes
@@ -193,4 +201,279 @@ export async function changePassword(userId: string, newPassword: string): Promi
 
 export function signOut(): void {
   saveSession(null);
+  if (typeof window !== "undefined" && window.sessionStorage) {
+    window.sessionStorage.removeItem(PENDING_GOOGLE_KEY);
+    window.sessionStorage.removeItem(OTP_STORAGE_KEY);
+  }
+  void supabase.auth.signOut();
+}
+
+export function isAllowedCampusEmail(email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  return normalized.endsWith(`@${ALLOWED_CAMPUS_DOMAIN}`) && normalized.indexOf("@") > 0;
+}
+
+export interface PendingGoogleProfile {
+  id: string;
+  email: string;
+  firstname: string;
+  lastname: string;
+  avatarUrl?: string;
+}
+
+export function getPendingGoogleProfile(): PendingGoogleProfile | null {
+  if (typeof window === "undefined" || !window.sessionStorage) return null;
+  const raw = window.sessionStorage.getItem(PENDING_GOOGLE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as PendingGoogleProfile;
+  } catch {
+    return null;
+  }
+}
+
+export async function signInWithGoogle(): Promise<void> {
+  const redirectTo = new URL("/auth/callback", window.location.origin).href;
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo,
+      queryParams: {
+        hd: ALLOWED_CAMPUS_DOMAIN,
+        prompt: "select_account",
+      },
+    },
+  });
+
+  if (error) {
+    throw new AuthError("Validation", error.message || "Failed to start Google sign-in.");
+  }
+}
+
+export async function handleGoogleAuthCallback(): Promise<{
+  status: "authenticated" | "needs_registration";
+  user?: PublicUser;
+  profile?: PendingGoogleProfile;
+}> {
+  const { data: sessionData, error } = await supabase.auth.getSession();
+  if (error) {
+    throw new AuthError("Validation", error.message);
+  }
+
+  const authUser = sessionData.session?.user;
+  if (!authUser || !authUser.email) {
+    throw new AuthError("Validation", "No Google account session found. Please try signing in again.");
+  }
+
+  const email = authUser.email.trim().toLowerCase();
+  if (!isAllowedCampusEmail(email)) {
+    await supabase.auth.signOut();
+    throw new AuthError(
+      "NotAuthorized",
+      `Only @${ALLOWED_CAMPUS_DOMAIN} email addresses are allowed. Signed out of ${email}.`
+    );
+  }
+
+  // Check if user already exists and completed registration in Supabase
+  const existingUser = await findUserByIdOrEmail(authUser.id, email);
+  if (existingUser && existingUser.registrationCompleted) {
+    saveSession(existingUser);
+    return { status: "authenticated", user: existingUser };
+  }
+
+  // Extract details from Google account metadata
+  const meta = authUser.user_metadata || {};
+  const fullName: string = (meta.full_name || meta.name || "").trim();
+  const parts = fullName ? fullName.split(/\s+/) : [];
+  const firstname: string = meta.given_name || parts[0] || email.split("@")[0];
+  const lastname: string = meta.family_name || (parts.length > 1 ? parts.slice(1).join(" ") : "");
+  const avatarUrl: string | undefined = meta.avatar_url || meta.picture;
+
+  const profile: PendingGoogleProfile = {
+    id: authUser.id,
+    email,
+    firstname,
+    lastname,
+    avatarUrl,
+  };
+
+  if (typeof window !== "undefined" && window.sessionStorage) {
+    window.sessionStorage.setItem(PENDING_GOOGLE_KEY, JSON.stringify(profile));
+  }
+
+  return { status: "needs_registration", profile };
+}
+
+export async function sendRegistrationOtp(
+  email: string,
+  firstname?: string
+): Promise<{ devOtp?: string }> {
+  const normalized = email.trim().toLowerCase();
+  if (!isAllowedCampusEmail(normalized)) {
+    throw new AuthError(
+      "Validation",
+      `Please enter a valid @${ALLOWED_CAMPUS_DOMAIN} email address.`
+    );
+  }
+
+  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  const expiresAt = Date.now() + OTP_EXPIRY_MS;
+
+  if (typeof window !== "undefined" && window.sessionStorage) {
+    window.sessionStorage.setItem(
+      OTP_STORAGE_KEY,
+      JSON.stringify({ email: normalized, otp, expiresAt })
+    );
+  }
+
+  const result = await sendOtpEmail(normalized, otp, firstname);
+  return result;
+}
+
+export function verifyRegistrationOtp(email: string, enteredOtp: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  const cleanedOtp = enteredOtp.trim();
+  if (!cleanedOtp || cleanedOtp.length !== 6) {
+    throw new AuthError("Validation", "Please enter the 6-digit verification code.");
+  }
+
+  if (typeof window === "undefined" || !window.sessionStorage) {
+    throw new AuthError("Validation", "Verification session unavailable.");
+  }
+
+  const raw = window.sessionStorage.getItem(OTP_STORAGE_KEY);
+  if (!raw) {
+    throw new AuthError("Validation", "No OTP requested. Please request a new verification code.");
+  }
+
+  let stored: { email: string; otp: string; expiresAt: number };
+  try {
+    stored = JSON.parse(raw);
+  } catch {
+    throw new AuthError("Validation", "Invalid OTP session. Please request a new code.");
+  }
+
+  if (stored.email !== normalized) {
+    throw new AuthError("Validation", "OTP was issued for a different email address.");
+  }
+
+  if (Date.now() > stored.expiresAt) {
+    window.sessionStorage.removeItem(OTP_STORAGE_KEY);
+    throw new AuthError("Validation", "Verification code has expired. Please request a new one.");
+  }
+
+  if (stored.otp !== cleanedOtp) {
+    throw new AuthError("Validation", "Incorrect verification code. Please check and try again.");
+  }
+
+  window.sessionStorage.removeItem(OTP_STORAGE_KEY);
+  return true;
+}
+
+export async function completeStudentRegistration(params: {
+  email: string;
+  firstname: string;
+  lastname: string;
+  year: number;
+  semester: number;
+  batch: string;
+  avatarUrl?: string;
+}): Promise<PublicUser> {
+  const normalizedEmail = params.email.trim().toLowerCase();
+  if (!isAllowedCampusEmail(normalizedEmail)) {
+    throw new AuthError(
+      "Validation",
+      `Only @${ALLOWED_CAMPUS_DOMAIN} email addresses are allowed.`
+    );
+  }
+
+  const pending = getPendingGoogleProfile();
+  const { data: sessionData } = await supabase.auth.getSession();
+  const userId =
+    sessionData.session?.user?.id ||
+    pending?.id ||
+    (typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `student-${Date.now()}`);
+
+  const avatarUrl = params.avatarUrl || pending?.avatarUrl;
+
+  let savedUser: PublicUser | null = null;
+  try {
+    savedUser = await upsertStudentProfile({
+      id: userId,
+      email: normalizedEmail,
+      firstname: params.firstname,
+      lastname: params.lastname,
+      year: params.year,
+      semester: params.semester,
+      batch: params.batch,
+      avatarUrl,
+    });
+  } catch (err) {
+    // Fallback to local store if Supabase RLS/network is unavailable during offline/demo testing
+    console.warn("[auth] Supabase profile save failed, falling back to local store:", err);
+  }
+
+  // Also sync into local store so local-store-backed views stay consistent
+  const nowIso = new Date().toISOString();
+  const fullName = `${params.firstname.trim()} ${params.lastname.trim()}`.trim();
+  const localPub = await withTransaction(["users", "audit"], async (draft) => {
+    let user = draft.users.find(
+      (u) => u.id === userId || u.email.toLowerCase() === normalizedEmail
+    );
+    if (!user) {
+      user = {
+        id: userId,
+        role: "student",
+        name: fullName,
+        email: normalizedEmail,
+        department: `Batch ${params.batch.trim()} • Year ${params.year}`,
+        firstname: params.firstname.trim(),
+        lastname: params.lastname.trim(),
+        year: params.year,
+        semester: params.semester,
+        batch: params.batch.trim(),
+        registrationCompleted: true,
+        avatarUrl,
+        passwordHash: "",
+        salt: "",
+        mustChangePassword: false,
+        failedAttempts: 0,
+        lockedUntil: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      draft.users.push(user);
+    } else {
+      user.name = fullName;
+      user.firstname = params.firstname.trim();
+      user.lastname = params.lastname.trim();
+      user.year = params.year;
+      user.semester = params.semester;
+      user.batch = params.batch.trim();
+      user.department = `Batch ${params.batch.trim()} • Year ${params.year}`;
+      user.registrationCompleted = true;
+      user.avatarUrl = avatarUrl;
+      user.updatedAt = nowIso;
+    }
+
+    draft.audit.push({
+      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      actorId: user.id,
+      action: "student_registered",
+      entityType: "user",
+      entityId: user.id,
+      at: nowIso,
+    });
+
+    return toPublicUser(user);
+  });
+
+  const finalUser = savedUser || localPub;
+  saveSession(finalUser);
+  if (typeof window !== "undefined" && window.sessionStorage) {
+    window.sessionStorage.removeItem(PENDING_GOOGLE_KEY);
+  }
+  return finalUser;
 }

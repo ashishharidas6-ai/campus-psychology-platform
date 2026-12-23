@@ -86,3 +86,27 @@ export async function sendDocumentReviewedEmail(
     text: `Document Review Update\n\nYour document "${fileName}" has been ${status}.\n${status === "rejected" && reason ? `Reason: ${reason}\n` : ""}`,
   });
 }
+
+export async function sendOtpEmail(
+  to: string,
+  otp: string,
+  firstName?: string
+): Promise<{ devOtp?: string }> {
+  const greeting = firstName ? `Hello ${firstName},` : "Hello,";
+  await sendEmail({
+    to,
+    subject: "Your Campus Care Verification OTP",
+    html: `
+      <h2>${greeting}</h2>
+      <p>Use the following 6-digit verification code to complete your TKMCE Campus Care registration:</p>
+      <p style="font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #0f766e;">${otp}</p>
+      <p>This code expires in 10 minutes. If you did not request this, please ignore this email.</p>
+    `,
+    text: `${greeting}\n\nYour Campus Care verification OTP is: ${otp}\n\nThis code expires in 10 minutes.`,
+  });
+
+  if (!import.meta.env.VITE_RESEND_API_KEY) {
+    return { devOtp: otp };
+  }
+  return {};
+}

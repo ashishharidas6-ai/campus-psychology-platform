@@ -5,6 +5,8 @@ import { getSession, type UserRole } from "@/lib/auth";
 
 // Pages
 import Landing from "@/pages/Landing";
+import AuthCallback from "@/pages/AuthCallback";
+import Register from "@/pages/Register";
 import EmergencyHelp from "@/pages/EmergencyHelp";
 import StudentDashboard from "@/pages/StudentDashboard";
 import BookSlot from "@/pages/BookSlot";
@@ -45,6 +47,8 @@ export function App() {
       <Routes>
         {/* Public Routes */}
         <Route path="/" element={<Landing />} />
+        <Route path="/auth/callback" element={<AuthCallback />} />
+        <Route path="/register" element={<Register />} />
         <Route path="/emergency" element={<EmergencyHelp />} />
         <Route path="/not-authorized" element={<NotAuthorized />} />
 
