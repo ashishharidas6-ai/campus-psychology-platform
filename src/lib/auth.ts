@@ -477,3 +477,96 @@ export async function completeStudentRegistration(params: {
   }
   return finalUser;
 }
+
+export async function updateStudentProfile(params: {
+  userId: string;
+  email: string;
+  firstname: string;
+  lastname: string;
+  year: number;
+  semester: number;
+  batch: string;
+  avatarUrl?: string;
+}): Promise<PublicUser> {
+  if (!params.firstname.trim() || !params.lastname.trim()) {
+    throw new AuthError("Validation", "First name and last name are required.");
+  }
+  if (!params.batch.trim()) {
+    throw new AuthError("Validation", "Batch is required.");
+  }
+
+  let savedUser: PublicUser | null = null;
+  try {
+    savedUser = await upsertStudentProfile({
+      id: params.userId,
+      email: params.email,
+      firstname: params.firstname,
+      lastname: params.lastname,
+      year: params.year,
+      semester: params.semester,
+      batch: params.batch,
+      avatarUrl: params.avatarUrl,
+    });
+  } catch (err) {
+    console.warn("[auth] Supabase profile update failed, falling back to local store:", err);
+  }
+
+  const nowIso = new Date().toISOString();
+  const fullName = `${params.firstname.trim()} ${params.lastname.trim()}`.trim();
+
+  const localPub = await withTransaction(["users", "audit"], async (draft) => {
+    const user = draft.users.find(
+      (u) => u.id === params.userId || u.email.toLowerCase() === params.email.trim().toLowerCase()
+    );
+    if (!user) {
+      const created: User = {
+        id: params.userId,
+        role: "student",
+        name: fullName,
+        email: params.email.trim().toLowerCase(),
+        department: `Batch ${params.batch.trim()} • Year ${params.year}`,
+        firstname: params.firstname.trim(),
+        lastname: params.lastname.trim(),
+        year: params.year,
+        semester: params.semester,
+        batch: params.batch.trim(),
+        registrationCompleted: true,
+        avatarUrl: params.avatarUrl,
+        passwordHash: "",
+        salt: "",
+        mustChangePassword: false,
+        failedAttempts: 0,
+        lockedUntil: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      draft.users.push(created);
+      return toPublicUser(created);
+    }
+
+    user.name = fullName;
+    user.firstname = params.firstname.trim();
+    user.lastname = params.lastname.trim();
+    user.year = params.year;
+    user.semester = params.semester;
+    user.batch = params.batch.trim();
+    user.department = `Batch ${params.batch.trim()} • Year ${params.year}`;
+    user.registrationCompleted = true;
+    user.updatedAt = nowIso;
+
+    draft.audit.push({
+      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      actorId: user.id,
+      action: "student_profile_updated",
+      entityType: "user",
+      entityId: user.id,
+      at: nowIso,
+    });
+
+    return toPublicUser(user);
+  });
+
+  const finalUser = savedUser || localPub;
+  saveSession(finalUser);
+  return finalUser;
+}
