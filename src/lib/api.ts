@@ -365,8 +365,37 @@ export async function requestBooking(
   slotId: string,
   note?: string
 ): Promise<Booking> {
-  return withTransaction(["users", "slots", "bookings", "notifications", "audit"], (draft) => {
+  const localSlots = await readCollection("slots");
+  let remoteSlotToHydrate: Slot | null = null;
+  if (!localSlots.some((s) => s.id === slotId)) {
+    try {
+      const { data: r } = await supabase
+        .from("slots")
+        .select("*")
+        .eq("id", slotId)
+        .maybeSingle();
+      if (r) {
+        remoteSlotToHydrate = {
+          id: r.id,
+          counselorId: r.counselor_id,
+          counselorName: r.counselor_name,
+          startsAt: r.starts_at,
+          endsAt: r.ends_at,
+          status: r.status,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        };
+      }
+    } catch {
+      // Best-effort remote slot lookup
+    }
+  }
+
+  const created = await withTransaction(["users", "slots", "bookings", "notifications", "audit"], (draft) => {
     const student = requireRole(draft.users, studentId, ["student"]);
+    if (remoteSlotToHydrate && !draft.slots.some((s) => s.id === remoteSlotToHydrate!.id)) {
+      draft.slots.push(remoteSlotToHydrate);
+    }
     const slot = draft.slots.find((s) => s.id === slotId);
     if (!slot) throw new ApiError("NotFound", "Slot not found.");
 
@@ -426,6 +455,33 @@ export async function requestBooking(
 
     return booking;
   });
+
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session?.user?.id === studentId) {
+      await supabase.from("bookings").upsert(
+        {
+          id: created.id,
+          slot_id: created.slotId,
+          student_id: created.studentId,
+          student_name: created.studentName,
+          counselor_id: created.counselorId,
+          counselor_name: created.counselorName,
+          starts_at: created.startsAt,
+          ends_at: created.endsAt,
+          status: created.status,
+          request_note: created.requestNote ?? null,
+          created_at: created.createdAt,
+          updated_at: created.updatedAt,
+        },
+        { onConflict: "id" }
+      );
+    }
+  } catch {
+    // Best-effort Supabase sync; local store remains authoritative fallback
+  }
+
+  return created;
 }
 
 export async function approveBooking(counselorId: string, bookingId: string): Promise<Booking> {
@@ -645,7 +701,35 @@ export async function cancelBooking(actorId: string, bookingId: string): Promise
       at: nowIso,
     });
 
-    return booking;
+    const result = { booking, wasApproved };
+    return result;
+  }).then(async ({ booking: cancelledBooking, wasApproved }) => {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData.session?.user?.id === actorId) {
+        await supabase
+          .from("bookings")
+          .update({
+            status: "cancelled",
+            updated_at: cancelledBooking.updatedAt,
+          })
+          .eq("id", cancelledBooking.id);
+
+        if (wasApproved) {
+          await supabase
+            .from("slots")
+            .update({
+              status: "open",
+              updated_at: cancelledBooking.updatedAt,
+            })
+            .eq("id", cancelledBooking.slotId)
+            .eq("status", "booked");
+        }
+      }
+    } catch {
+      // Best-effort Supabase sync; local store remains authoritative fallback
+    }
+    return cancelledBooking;
   });
 }
 
@@ -660,13 +744,56 @@ export async function listBookingsFor(userId: string): Promise<Booking[]> {
     (b) => b.status === "requested" && new Date(b.startsAt).getTime() <= nowMs
   );
 
-  const bookings = hasExpired
+  const localBookings = hasExpired
     ? await withTransaction(["users", "bookings", "notifications"], (draft) => {
         requireUser(draft.users, userId);
         expirePastRequestsInDraft(draft.bookings, draft.notifications, new Date().toISOString());
         return draft.bookings;
       })
     : existingBookings;
+
+  const mergedById = new Map<string, Booking>();
+  for (const b of localBookings) {
+    mergedById.set(b.id, b);
+  }
+
+  try {
+    let query = supabase.from("bookings").select("*");
+    if (user.role === "student") {
+      query = query.eq("student_id", userId);
+    } else if (user.role === "counselor") {
+      query = query.eq("counselor_id", userId);
+    }
+    const { data: remoteBookings } = await query;
+    if (remoteBookings && remoteBookings.length > 0) {
+      for (const r of remoteBookings) {
+        const mapped: Booking = {
+          id: r.id,
+          slotId: r.slot_id,
+          studentId: r.student_id,
+          studentName: r.student_name,
+          counselorId: r.counselor_id,
+          counselorName: r.counselor_name,
+          startsAt: r.starts_at,
+          endsAt: r.ends_at,
+          status: r.status,
+          requestNote: r.request_note ?? undefined,
+          declineReason: r.decline_reason ?? undefined,
+          decidedAt: r.decided_at ?? undefined,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        };
+        const existing = mergedById.get(mapped.id);
+        if (!existing || new Date(mapped.updatedAt).getTime() > new Date(existing.updatedAt).getTime()) {
+          mergedById.set(mapped.id, mapped);
+        }
+      }
+    }
+  } catch {
+    // Best-effort Supabase read; continue with local bookings
+  }
+
+  const bookings = Array.from(mergedById.values());
 
   if (user.role === "student") {
     return bookings
