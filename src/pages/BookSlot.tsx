@@ -30,8 +30,9 @@ export default function BookSlot() {
   const user = getCurrentUser();
   const navigate = useNavigate();
   const [selectedDayIndex, setSelectedDayIndex] = useState(1);
-  const [slotsList, setSlotsList] = useState<Slot[]>([]);
+  const [slotsByDay, setSlotsByDay] = useState<Slot[][]>([[], [], []]);
   const [myBookings, setMyBookings] = useState<Booking[]>([]);
+  const [hasAutoSelected, setHasAutoSelected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [note, setNote] = useState("");
@@ -40,22 +41,50 @@ export default function BookSlot() {
 
   const selectedDay = DAYS[selectedDayIndex];
   const dateKey = getISTDayKeyByOffset(selectedDay.offset);
+  const slotsList = slotsByDay[selectedDayIndex] ?? [];
 
   const loadData = useCallback(async () => {
-    if (!user.id) return;
+    if (!user.id) {
+      setLoading(false);
+      return;
+    }
     try {
-      const [slotsData, bookingsData] = await Promise.all([
-        listOpenSlots(selectedDay.offset),
+      const [d0Res, d1Res, d2Res, bookingsRes] = await Promise.allSettled([
+        listOpenSlots(DAYS[0].offset),
+        listOpenSlots(DAYS[1].offset),
+        listOpenSlots(DAYS[2].offset),
         listBookingsFor(user.id),
       ]);
-      setSlotsList(slotsData);
-      setMyBookings(bookingsData);
+
+      const nextByDay: Slot[][] = [
+        d0Res.status === "fulfilled" ? d0Res.value : [],
+        d1Res.status === "fulfilled" ? d1Res.value : [],
+        d2Res.status === "fulfilled" ? d2Res.value : [],
+      ];
+      setSlotsByDay(nextByDay);
+
+      if (bookingsRes.status === "fulfilled") {
+        setMyBookings(bookingsRes.value);
+      }
+
+      if (!hasAutoSelected) {
+        const defaultOpenCount = nextByDay[selectedDayIndex]?.filter((s) => s.status === "open").length ?? 0;
+        if (defaultOpenCount === 0) {
+          const firstWithOpen = nextByDay.findIndex((dayList) =>
+            dayList.some((s) => s.status === "open")
+          );
+          if (firstWithOpen !== -1) {
+            setSelectedDayIndex(firstWithOpen);
+          }
+        }
+        setHasAutoSelected(true);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load slots");
     } finally {
       setLoading(false);
     }
-  }, [user.id, selectedDay.offset]);
+  }, [user.id, hasAutoSelected, selectedDayIndex]);
 
   useEffect(() => {
     setLoading(true);
@@ -97,6 +126,7 @@ export default function BookSlot() {
         {DAYS.map((day, index) => {
           const dayIso = istDateTimeToUTC(getISTDayKeyByOffset(day.offset), "12:00");
           const isSelected = index === selectedDayIndex;
+          const openCount = (slotsByDay[index] ?? []).filter((s) => s.status === "open").length;
           return (
             <button
               key={day.label}
@@ -107,13 +137,25 @@ export default function BookSlot() {
                 setSelectedSlot(null);
               }}
               className={cn(
-                "px-4 py-2.5 rounded-xl text-sm font-medium transition-colors border whitespace-nowrap",
+                "px-4 py-2.5 rounded-xl text-sm font-medium transition-colors border whitespace-nowrap flex items-center gap-2",
                 isSelected
                   ? "bg-teal-700 text-white border-teal-700 shadow-sm"
                   : "bg-white text-[#1B2F3A] border-[#D4E4E1] hover:bg-[#EEF5F4]"
               )}
             >
-              {day.label} ({formatISTDate(dayIso)})
+              <span>{day.label} ({formatISTDate(dayIso)})</span>
+              <span
+                className={cn(
+                  "text-xs px-1.5 py-0.5 rounded-full font-semibold",
+                  isSelected
+                    ? "bg-teal-800 text-teal-50"
+                    : openCount > 0
+                    ? "bg-teal-50 text-teal-800 border border-teal-200"
+                    : "bg-slate-100 text-slate-500"
+                )}
+              >
+                {openCount}
+              </span>
             </button>
           );
         })}

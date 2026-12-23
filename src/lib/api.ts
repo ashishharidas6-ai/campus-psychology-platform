@@ -12,9 +12,11 @@ import type {
   User,
 } from "@/data/sampleData";
 import { generateSalt, hashPassword } from "@/lib/crypto";
+import { getCurrentUser } from "@/lib/auth";
 import { savePdfFile } from "@/lib/files";
 import { readCollection, resetDemoStore, withTransaction } from "@/lib/store";
 import { getISTDayKeyByOffset, getISTDateKey, istDateTimeToUTC } from "@/lib/time";
+import { supabase } from "@/integrations/supabase/client";
 
 export type ApiErrorCode = "NotAuthorized" | "NotFound" | "Conflict" | "Validation" | "Locked";
 
@@ -43,10 +45,28 @@ function toPublicUser(user: User): PublicUser {
 
 function requireUser(users: User[], userId: string): User {
   const user = users.find((u) => u.id === userId);
-  if (!user) {
-    throw new ApiError("NotAuthorized", "Authentication required.");
+  if (user) return user;
+
+  // Fallback for newly registered or OAuth-authenticated users whose session
+  // exists even if the local users collection hasn't been hydrated yet.
+  const sessionUser = getCurrentUser();
+  if (sessionUser.id && sessionUser.id === userId) {
+    const nowIso = new Date().toISOString();
+    const hydrated: User = {
+      ...sessionUser,
+      passwordHash: "",
+      salt: "",
+      mustChangePassword: false,
+      failedAttempts: 0,
+      lockedUntil: null,
+      createdAt: sessionUser.createdAt || nowIso,
+      updatedAt: sessionUser.updatedAt || nowIso,
+    };
+    users.push(hydrated);
+    return hydrated;
   }
-  return user;
+
+  throw new ApiError("NotAuthorized", "Authentication required.");
 }
 
 function requireRole(users: User[], userId: string, roles: User["role"][]): User {
@@ -147,6 +167,28 @@ export async function openSlots(counselorId: string, slotInputs: SlotInput[]): P
     });
 
     return opened;
+  }).then(async (opened) => {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData.session?.user?.id === counselorId && opened.length > 0) {
+        await supabase.from("slots").upsert(
+          opened.map((s) => ({
+            id: s.id,
+            counselor_id: s.counselorId,
+            counselor_name: s.counselorName,
+            starts_at: s.startsAt,
+            ends_at: s.endsAt,
+            status: s.status,
+            created_at: s.createdAt,
+            updated_at: s.updatedAt,
+          })),
+          { onConflict: "id" }
+        );
+      }
+    } catch {
+      // Best-effort Supabase sync; local store remains authoritative fallback
+    }
+    return opened;
   });
 }
 
@@ -209,11 +251,45 @@ export async function listCounselorSlots(counselorId: string, dayOffset: number)
 }
 
 export async function listOpenSlots(dayOffset: number): Promise<Slot[]> {
-  const slots = await readCollection("slots");
+  const localSlots = await readCollection("slots");
   const targetDayKey = getISTDayKeyByOffset(dayOffset);
   const nowMs = Date.now();
 
-  return slots
+  const mergedByKey = new Map<string, Slot>();
+  for (const s of localSlots) {
+    mergedByKey.set(`${s.counselorId}|${s.startsAt}`, s);
+  }
+
+  try {
+    const { data: remoteSlots } = await supabase
+      .from("slots")
+      .select("*")
+      .neq("status", "closed");
+
+    if (remoteSlots && remoteSlots.length > 0) {
+      for (const r of remoteSlots) {
+        const mapped: Slot = {
+          id: r.id,
+          counselorId: r.counselor_id,
+          counselorName: r.counselor_name,
+          startsAt: r.starts_at,
+          endsAt: r.ends_at,
+          status: r.status,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        };
+        const key = `${mapped.counselorId}|${mapped.startsAt}`;
+        const existing = mergedByKey.get(key);
+        if (!existing || new Date(mapped.updatedAt).getTime() > new Date(existing.updatedAt).getTime()) {
+          mergedByKey.set(key, mapped);
+        }
+      }
+    }
+  } catch {
+    // Best-effort Supabase read; continue with local slots
+  }
+
+  return Array.from(mergedByKey.values())
     .filter(
       (s) =>
         s.status !== "closed" &&
