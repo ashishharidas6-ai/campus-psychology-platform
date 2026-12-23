@@ -237,15 +237,77 @@ export async function closeSlot(counselorId: string, slotId: string): Promise<Sl
     });
 
     return slot;
+  }).then(async (closedSlot) => {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData.session?.user?.id === counselorId) {
+        await supabase
+          .from("slots")
+          .update({ status: "closed", updated_at: closedSlot.updatedAt })
+          .eq("id", closedSlot.id)
+          .eq("counselor_id", counselorId);
+
+        await supabase
+          .from("bookings")
+          .update({
+            status: "declined",
+            decline_reason: "slot_closed",
+            decided_at: closedSlot.updatedAt,
+            updated_at: closedSlot.updatedAt,
+          })
+          .eq("slot_id", closedSlot.id)
+          .eq("status", "requested");
+      }
+    } catch {
+      // Best-effort Supabase sync; local store remains authoritative fallback
+    }
+    return closedSlot;
   });
 }
 
 export async function listCounselorSlots(counselorId: string, dayOffset: number): Promise<Slot[]> {
   const users = await readCollection("users");
   requireRole(users, counselorId, ["counselor"]);
-  const slots = await readCollection("slots");
+  const localSlots = await readCollection("slots");
   const targetDayKey = getISTDayKeyByOffset(dayOffset);
-  return slots
+
+  const mergedByKey = new Map<string, Slot>();
+  for (const s of localSlots) {
+    if (s.counselorId === counselorId) {
+      mergedByKey.set(`${s.counselorId}|${s.startsAt}`, s);
+    }
+  }
+
+  try {
+    const { data: remoteSlots } = await supabase
+      .from("slots")
+      .select("*")
+      .eq("counselor_id", counselorId);
+
+    if (remoteSlots && remoteSlots.length > 0) {
+      for (const r of remoteSlots) {
+        const mapped: Slot = {
+          id: r.id,
+          counselorId: r.counselor_id,
+          counselorName: r.counselor_name,
+          startsAt: r.starts_at,
+          endsAt: r.ends_at,
+          status: r.status,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        };
+        const key = `${mapped.counselorId}|${mapped.startsAt}`;
+        const existing = mergedByKey.get(key);
+        if (!existing || new Date(mapped.updatedAt).getTime() > new Date(existing.updatedAt).getTime()) {
+          mergedByKey.set(key, mapped);
+        }
+      }
+    }
+  } catch {
+    // Best-effort Supabase read; continue with local slots
+  }
+
+  return Array.from(mergedByKey.values())
     .filter((s) => s.counselorId === counselorId && getISTDateKey(s.startsAt) === targetDayKey)
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
@@ -263,8 +325,7 @@ export async function listOpenSlots(dayOffset: number): Promise<Slot[]> {
   try {
     const { data: remoteSlots } = await supabase
       .from("slots")
-      .select("*")
-      .neq("status", "closed");
+      .select("*");
 
     if (remoteSlots && remoteSlots.length > 0) {
       for (const r of remoteSlots) {
