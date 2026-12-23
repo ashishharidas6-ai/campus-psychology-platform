@@ -1062,13 +1062,74 @@ export interface ConversationView extends Conversation {
 export async function listConversations(userId: string): Promise<ConversationView[]> {
   const users = await readCollection("users");
   const user = requireRole(users, userId, ["student", "counselor"]);
-  const conversations = await readCollection("conversations");
-  const messages = await readCollection("messages");
-  const bookings = await readCollection("bookings");
+  const localConversations = await readCollection("conversations");
+  const localMessages = await readCollection("messages");
+  const localBookings = await readCollection("bookings");
 
-  const mine = conversations.filter(
-    (c) => c.studentId === user.id || c.counselorId === user.id
-  );
+  const mergedConvMap = new Map<string, Conversation>();
+  for (const c of localConversations) {
+    if (c.studentId === user.id || c.counselorId === user.id) {
+      mergedConvMap.set(c.id, c);
+    }
+  }
+
+  try {
+    let query = supabase.from("conversations").select("*");
+    if (user.role === "student") {
+      query = query.eq("student_id", userId);
+    } else if (user.role === "counselor") {
+      query = query.eq("counselor_id", userId);
+    }
+    const { data: remoteConvs } = await query;
+    if (remoteConvs && remoteConvs.length > 0) {
+      for (const rc of remoteConvs) {
+        const mapped: Conversation = {
+          id: rc.id,
+          studentId: rc.student_id,
+          studentName: rc.student_name,
+          counselorId: rc.counselor_id,
+          counselorName: rc.counselor_name,
+          participants: rc.participants ?? [],
+          createdAt: rc.created_at,
+          updatedAt: rc.updated_at,
+        };
+        const existing = mergedConvMap.get(mapped.id);
+        if (!existing || new Date(mapped.updatedAt).getTime() > new Date(existing.updatedAt).getTime()) {
+          mergedConvMap.set(mapped.id, mapped);
+        }
+      }
+    }
+  } catch {
+    // Best-effort remote conversation read
+  }
+
+  const mergedMsgMap = new Map<string, MessageItem>();
+  for (const m of localMessages) {
+    mergedMsgMap.set(m.id, m);
+  }
+
+  try {
+    const { data: remoteMsgs } = await supabase.from("messages").select("*");
+    if (remoteMsgs && remoteMsgs.length > 0) {
+      for (const rm of remoteMsgs) {
+        const mappedMsg: MessageItem = {
+          id: rm.id,
+          conversationId: rm.conversation_id,
+          senderId: rm.sender_id,
+          senderName: rm.sender_name,
+          body: rm.body,
+          sentAt: rm.sent_at,
+        };
+        mergedMsgMap.set(mappedMsg.id, mappedMsg);
+      }
+    }
+  } catch {
+    // Best-effort remote messages read
+  }
+
+  const mine = Array.from(mergedConvMap.values());
+  const messages = Array.from(mergedMsgMap.values());
+  const bookings = localBookings;
 
   return mine.map((conv) => {
     const participant = conv.participants.find((p) => p.userId === user.id);
@@ -1102,17 +1163,70 @@ export async function listConversations(userId: string): Promise<ConversationVie
 export async function getMessages(userId: string, conversationId: string): Promise<MessageItem[]> {
   const users = await readCollection("users");
   requireUser(users, userId);
-  const conversations = await readCollection("conversations");
-  const conv = conversations.find((c) => c.id === conversationId);
+  const localConvs = await readCollection("conversations");
+  let conv = localConvs.find((c) => c.id === conversationId);
+
+  if (!conv) {
+    try {
+      const { data: rc } = await supabase
+        .from("conversations")
+        .select("*")
+        .eq("id", conversationId)
+        .maybeSingle();
+      if (rc) {
+        conv = {
+          id: rc.id,
+          studentId: rc.student_id,
+          studentName: rc.student_name,
+          counselorId: rc.counselor_id,
+          counselorName: rc.counselor_name,
+          participants: rc.participants ?? [],
+          createdAt: rc.created_at,
+          updatedAt: rc.updated_at,
+        };
+      }
+    } catch {
+      // Best-effort remote lookup
+    }
+  }
+
   if (!conv) throw new ApiError("NotFound", "Conversation not found.");
   if (conv.studentId !== userId && conv.counselorId !== userId) {
     throw new ApiError("NotAuthorized", "You are not a participant in this conversation.");
   }
 
-  const messages = await readCollection("messages");
-  return messages
-    .filter((m) => m.conversationId === conversationId)
-    .sort((a, b) => a.sentAt.localeCompare(b.sentAt));
+  const localMessages = await readCollection("messages");
+  const mergedMsgMap = new Map<string, MessageItem>();
+  for (const m of localMessages) {
+    if (m.conversationId === conversationId) {
+      mergedMsgMap.set(m.id, m);
+    }
+  }
+
+  try {
+    const { data: remoteMsgs } = await supabase
+      .from("messages")
+      .select("*")
+      .eq("conversation_id", conversationId);
+
+    if (remoteMsgs && remoteMsgs.length > 0) {
+      for (const rm of remoteMsgs) {
+        const mapped: MessageItem = {
+          id: rm.id,
+          conversationId: rm.conversation_id,
+          senderId: rm.sender_id,
+          senderName: rm.sender_name,
+          body: rm.body,
+          sentAt: rm.sent_at,
+        };
+        mergedMsgMap.set(mapped.id, mapped);
+      }
+    }
+  } catch {
+    // Best-effort remote messages read
+  }
+
+  return Array.from(mergedMsgMap.values()).sort((a, b) => a.sentAt.localeCompare(b.sentAt));
 }
 
 export async function sendMessage(
@@ -1125,7 +1239,37 @@ export async function sendMessage(
     throw new ApiError("Validation", "Message cannot be empty.");
   }
 
-  return withTransaction(["users", "conversations", "bookings", "messages"], (draft) => {
+  const localConvs = await readCollection("conversations");
+  if (!localConvs.some((c) => c.id === conversationId)) {
+    try {
+      const { data: rc } = await supabase
+        .from("conversations")
+        .select("*")
+        .eq("id", conversationId)
+        .maybeSingle();
+      if (rc) {
+        const hydrated: Conversation = {
+          id: rc.id,
+          studentId: rc.student_id,
+          studentName: rc.student_name,
+          counselorId: rc.counselor_id,
+          counselorName: rc.counselor_name,
+          participants: rc.participants ?? [],
+          createdAt: rc.created_at,
+          updatedAt: rc.updated_at,
+        };
+        await withTransaction(["conversations"], (draft) => {
+          if (!draft.conversations.some((c) => c.id === hydrated.id)) {
+            draft.conversations.push(hydrated);
+          }
+        });
+      }
+    } catch {
+      // Best-effort hydration
+    }
+  }
+
+  const sentMessage = await withTransaction(["users", "conversations", "bookings", "messages"], (draft) => {
     const user = requireRole(draft.users, userId, ["student", "counselor"]);
     const conv = draft.conversations.find((c) => c.id === conversationId);
     if (!conv) throw new ApiError("NotFound", "Conversation not found.");
@@ -1165,6 +1309,29 @@ export async function sendMessage(
 
     return msg;
   });
+
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session?.user?.id === userId) {
+      await supabase.from("messages").insert({
+        id: sentMessage.id,
+        conversation_id: sentMessage.conversationId,
+        sender_id: sentMessage.senderId,
+        sender_name: sentMessage.senderName,
+        body: sentMessage.body,
+        sent_at: sentMessage.sentAt,
+      });
+
+      await supabase
+        .from("conversations")
+        .update({ updated_at: sentMessage.sentAt })
+        .eq("id", conversationId);
+    }
+  } catch {
+    // Best-effort remote sync
+  }
+
+  return sentMessage;
 }
 
 export async function markRead(userId: string, conversationId: string): Promise<void> {
