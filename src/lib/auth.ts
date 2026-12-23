@@ -411,8 +411,13 @@ export async function completeStudentRegistration(params: {
       avatarUrl,
     });
   } catch (err) {
-    // Fallback to local store if Supabase RLS/network is unavailable during offline/demo testing
     console.warn("[auth] Supabase profile save failed, falling back to local store:", err);
+  }
+
+  if (!savedUser) {
+    throw new Error(
+      "Failed to save student profile to Supabase database. Please check your network connection or RLS permissions."
+    );
   }
 
   // Also sync into local store so local-store-backed views stay consistent
