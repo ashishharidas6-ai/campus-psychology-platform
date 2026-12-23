@@ -17,6 +17,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { subscribeToStore } from "@/lib/store";
 import {
   broadcastRealtimeMessage,
+  broadcastTypingStatus,
   subscribeToRealtimeConversations,
   subscribeToRealtimeMessages,
   type RealtimeConnectionStatus,
@@ -35,7 +36,11 @@ export default function Messages() {
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [realtimeStatus, setRealtimeStatus] = useState<RealtimeConnectionStatus>("connecting");
+  const [partnerTypingName, setPartnerTypingName] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const partnerTypingTimeoutRef = useRef<number | null>(null);
+  const lastTypingSentAtRef = useRef<number>(0);
+  const stopTypingTimeoutRef = useRef<number | null>(null);
 
   const loadConversations = useCallback(async () => {
     if (!user.id) return;
@@ -93,6 +98,7 @@ export default function Messages() {
 
   useEffect(() => {
     if (!activeConvId || !user.id) return;
+    setPartnerTypingName(null);
     const unsub = subscribeToRealtimeMessages(
       activeConvId,
       (incoming) => {
@@ -101,12 +107,32 @@ export default function Messages() {
           return [...prev, incoming];
         });
         if (incoming.senderId !== user.id) {
+          setPartnerTypingName(null);
           void markRead(user.id, activeConvId);
         }
       },
-      setRealtimeStatus
+      setRealtimeStatus,
+      (typing) => {
+        if (typing.userId === user.id) return;
+        if (partnerTypingTimeoutRef.current) {
+          window.clearTimeout(partnerTypingTimeoutRef.current);
+        }
+        if (typing.isTyping) {
+          setPartnerTypingName(typing.userName);
+          partnerTypingTimeoutRef.current = window.setTimeout(() => {
+            setPartnerTypingName(null);
+          }, 3000);
+        } else {
+          setPartnerTypingName(null);
+        }
+      }
     );
-    return unsub;
+    return () => {
+      if (partnerTypingTimeoutRef.current) {
+        window.clearTimeout(partnerTypingTimeoutRef.current);
+      }
+      unsub();
+    };
   }, [activeConvId, user.id]);
 
   useEffect(() => {
@@ -120,6 +146,30 @@ export default function Messages() {
       : activeConv.studentName
     : "";
 
+  const handleInputChange = (value: string) => {
+    setInput(value);
+    if (!activeConvId || !user.id || !activeConv?.canSend) return;
+
+    const now = Date.now();
+    if (value.trim().length > 0) {
+      if (now - lastTypingSentAtRef.current > 1500) {
+        lastTypingSentAtRef.current = now;
+        void broadcastTypingStatus(activeConvId, user.id, user.name, true).catch(() => {});
+      }
+      if (stopTypingTimeoutRef.current) {
+        window.clearTimeout(stopTypingTimeoutRef.current);
+      }
+      stopTypingTimeoutRef.current = window.setTimeout(() => {
+        void broadcastTypingStatus(activeConvId, user.id, user.name, false).catch(() => {});
+      }, 2000);
+    } else {
+      if (stopTypingTimeoutRef.current) {
+        window.clearTimeout(stopTypingTimeoutRef.current);
+      }
+      void broadcastTypingStatus(activeConvId, user.id, user.name, false).catch(() => {});
+    }
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || !activeConv || !user.id || !activeConv.canSend) return;
@@ -127,6 +177,10 @@ export default function Messages() {
     const text = input.trim();
     setInput("");
     setSending(true);
+    if (stopTypingTimeoutRef.current) {
+      window.clearTimeout(stopTypingTimeoutRef.current);
+    }
+    void broadcastTypingStatus(activeConv.id, user.id, user.name, false).catch(() => {});
 
     try {
       const newMsg = await sendMessage(user.id, activeConv.id, text);
@@ -276,6 +330,17 @@ export default function Messages() {
                   <div ref={messagesEndRef} />
                 </CardContent>
 
+                {partnerTypingName && (
+                  <div className="px-4 py-1.5 bg-[#EEF5F4]/60 border-t border-[#D4E4E1]/70 flex items-center gap-2 text-xs text-teal-800">
+                    <span className="flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-bounce [animation-delay:-0.2s]" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-bounce [animation-delay:-0.1s]" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-bounce" />
+                    </span>
+                    <span className="font-medium">{partnerTypingName} is typing...</span>
+                  </div>
+                )}
+
                 <div className="p-4 border-t border-[#D4E4E1] bg-white">
                   {!activeConv.canSend ? (
                     <p className="text-xs text-rose-700 text-center py-2 font-medium">
@@ -285,7 +350,7 @@ export default function Messages() {
                     <form onSubmit={handleSend} className="flex gap-2">
                       <Input
                         value={input}
-                        onChange={(e) => setInput(e.target.value)}
+                        onChange={(e) => handleInputChange(e.target.value)}
                         placeholder="Type your message (sample data only)..."
                         className="bg-[#EEF5F4]/50 border-[#D4E4E1] rounded-xl flex-1"
                       />

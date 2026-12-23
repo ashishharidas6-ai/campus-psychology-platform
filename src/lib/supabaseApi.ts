@@ -2188,10 +2188,17 @@ export async function upsertStudentProfile(
 
 export type RealtimeConnectionStatus = "connecting" | "connected" | "disconnected";
 
+export interface TypingPayload {
+  userId: string;
+  userName: string;
+  isTyping: boolean;
+}
+
 export function subscribeToRealtimeMessages(
   conversationId: string,
   onNewMessage: (message: MessageItem) => void,
-  onStatusChange?: (status: RealtimeConnectionStatus) => void
+  onStatusChange?: (status: RealtimeConnectionStatus) => void,
+  onTyping?: (typing: TypingPayload) => void
 ): () => void {
   onStatusChange?.("connecting");
 
@@ -2216,6 +2223,11 @@ export function subscribeToRealtimeMessages(
         onNewMessage(payload as MessageItem);
       }
     })
+    .on("broadcast", { event: "typing" }, ({ payload }) => {
+      if (payload && typeof payload === "object" && "userId" in payload) {
+        onTyping?.(payload as TypingPayload);
+      }
+    })
     .subscribe((status) => {
       if (status === "SUBSCRIBED") {
         onStatusChange?.("connected");
@@ -2227,6 +2239,20 @@ export function subscribeToRealtimeMessages(
   return () => {
     void supabase.removeChannel(channel);
   };
+}
+
+export async function broadcastTypingStatus(
+  conversationId: string,
+  userId: string,
+  userName: string,
+  isTyping: boolean
+): Promise<void> {
+  const channel = supabase.channel(`messages:${conversationId}`);
+  await channel.send({
+    type: "broadcast",
+    event: "typing",
+    payload: { userId, userName, isTyping } satisfies TypingPayload,
+  });
 }
 
 export async function broadcastRealtimeMessage(
