@@ -15,6 +15,12 @@ import {
 } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { subscribeToStore } from "@/lib/store";
+import {
+  broadcastRealtimeMessage,
+  subscribeToRealtimeConversations,
+  subscribeToRealtimeMessages,
+  type RealtimeConnectionStatus,
+} from "@/lib/supabaseApi";
 import { formatISTDateTime } from "@/lib/time";
 import type { MessageItem } from "@/data/sampleData";
 import { toast } from "sonner";
@@ -28,6 +34,7 @@ export default function Messages() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeConnectionStatus>("connecting");
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const loadConversations = useCallback(async () => {
@@ -66,16 +73,41 @@ export default function Messages() {
 
   useEffect(() => {
     loadConversations();
-    return subscribeToStore((cols) => {
+    const unsubStore = subscribeToStore((cols) => {
       if (cols.includes("conversations") || cols.includes("messages") || cols.includes("bookings")) {
         loadConversations();
       }
     });
+    const unsubRealtime = subscribeToRealtimeConversations(() => {
+      void loadConversations();
+    });
+    return () => {
+      unsubStore();
+      unsubRealtime();
+    };
   }, [loadConversations]);
 
   useEffect(() => {
     loadMessages();
   }, [loadMessages]);
+
+  useEffect(() => {
+    if (!activeConvId || !user.id) return;
+    const unsub = subscribeToRealtimeMessages(
+      activeConvId,
+      (incoming) => {
+        setMsgList((prev) => {
+          if (prev.some((m) => m.id === incoming.id)) return prev;
+          return [...prev, incoming];
+        });
+        if (incoming.senderId !== user.id) {
+          void markRead(user.id, activeConvId);
+        }
+      },
+      setRealtimeStatus
+    );
+    return unsub;
+  }, [activeConvId, user.id]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -98,7 +130,8 @@ export default function Messages() {
 
     try {
       const newMsg = await sendMessage(user.id, activeConv.id, text);
-      setMsgList((prev) => [...prev, newMsg]);
+      setMsgList((prev) => (prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]));
+      void broadcastRealtimeMessage(activeConv.id, newMsg).catch(() => {});
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to send message");
       setInput(text);
@@ -189,18 +222,38 @@ export default function Messages() {
             {activeConv ? (
               <>
                 <CardHeader className="border-b border-[#D4E4E1] py-3.5 bg-[#EEF5F4]/40">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shadow-sm">
-                      <User className="w-4 h-4" />
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shadow-sm">
+                        <User className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <CardTitle className="text-base font-heading text-[#1B2F3A]">
+                          {partnerName}
+                        </CardTitle>
+                        <p className="text-xs text-slate-600">
+                          {activeConv.canSend ? "Consultation thread" : activeConv.blockReason}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <CardTitle className="text-base font-heading text-[#1B2F3A]">
-                        {partnerName}
-                      </CardTitle>
-                      <p className="text-xs text-slate-600">
-                        {activeConv.canSend ? "Consultation thread" : activeConv.blockReason}
-                      </p>
-                    </div>
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border",
+                        realtimeStatus === "connected"
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-slate-100 text-slate-600 border-slate-200"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "w-2 h-2 rounded-full",
+                          realtimeStatus === "connected"
+                            ? "bg-emerald-500 animate-pulse"
+                            : "bg-slate-400"
+                        )}
+                      />
+                      {realtimeStatus === "connected" ? "Live" : "Connecting"}
+                    </span>
                   </div>
                 </CardHeader>
 

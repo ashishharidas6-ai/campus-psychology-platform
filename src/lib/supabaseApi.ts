@@ -2185,3 +2185,92 @@ export async function upsertStudentProfile(
 
   return toPublicUserFromDb(inserted as DbUser);
 }
+
+export type RealtimeConnectionStatus = "connecting" | "connected" | "disconnected";
+
+export function subscribeToRealtimeMessages(
+  conversationId: string,
+  onNewMessage: (message: MessageItem) => void,
+  onStatusChange?: (status: RealtimeConnectionStatus) => void
+): () => void {
+  onStatusChange?.("connecting");
+
+  const channel = supabase
+    .channel(`messages:${conversationId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "messages",
+        filter: `conversation_id=eq.${conversationId}`,
+      },
+      (payload) => {
+        if (payload.new) {
+          onNewMessage(toMessageFromDb(payload.new as DbMessage));
+        }
+      }
+    )
+    .on("broadcast", { event: "new_message" }, ({ payload }) => {
+      if (payload && typeof payload === "object" && "id" in payload) {
+        onNewMessage(payload as MessageItem);
+      }
+    })
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        onStatusChange?.("connected");
+      } else if (status === "CLOSED" || status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        onStatusChange?.("disconnected");
+      }
+    });
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}
+
+export async function broadcastRealtimeMessage(
+  conversationId: string,
+  message: MessageItem
+): Promise<void> {
+  const channel = supabase.channel(`messages:${conversationId}`);
+  await channel.send({
+    type: "broadcast",
+    event: "new_message",
+    payload: message,
+  });
+}
+
+export function subscribeToRealtimeConversations(
+  onUpdate: () => void
+): () => void {
+  const channel = supabase
+    .channel("conversations:all")
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "conversations",
+      },
+      () => {
+        onUpdate();
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "messages",
+      },
+      () => {
+        onUpdate();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}
