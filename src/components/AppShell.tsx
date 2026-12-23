@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -19,7 +19,9 @@ import { EmergencyHeader } from "./EmergencyHeader";
 import { DemoBanner } from "./DemoBanner";
 import { NotificationBell } from "./NotificationBell";
 import { getCurrentUser, signOut, type UserRole } from "@/lib/auth";
-import { consumeReseededNotice } from "@/lib/store";
+import { listConversations } from "@/lib/api";
+import { consumeReseededNotice, subscribeToStore } from "@/lib/store";
+import { subscribeToRealtimeConversations } from "@/lib/supabaseApi";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -53,12 +55,43 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [, setRefresh] = useState(0);
+  const [unreadMessages, setUnreadMessages] = useState(0);
+
+  const loadUnreadCount = useCallback(async () => {
+    if (!user.id || (user.role !== "student" && user.role !== "counselor")) {
+      setUnreadMessages(0);
+      return;
+    }
+    try {
+      const convs = await listConversations(user.id);
+      const total = convs.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+      setUnreadMessages(total);
+    } catch {
+      // Ignore transient errors in nav badge polling
+    }
+  }, [user.id, user.role]);
 
   useEffect(() => {
     if (consumeReseededNotice()) {
       toast.info("Demo data was reset to defaults.");
     }
   }, []);
+
+  useEffect(() => {
+    void loadUnreadCount();
+    const unsubStore = subscribeToStore((cols) => {
+      if (cols.includes("conversations") || cols.includes("messages") || cols.includes("bookings")) {
+        void loadUnreadCount();
+      }
+    });
+    const unsubRealtime = subscribeToRealtimeConversations(() => {
+      void loadUnreadCount();
+    });
+    return () => {
+      unsubStore();
+      unsubRealtime();
+    };
+  }, [loadUnreadCount, location.pathname]);
 
   const navItems = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
 
@@ -91,19 +124,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               const isActive =
                 location.pathname === item.href ||
                 (item.href !== "/settings" && location.pathname.startsWith(item.href + "/"));
+              const isMessages = item.label === "Messages";
               return (
                 <Link
                   key={item.href}
                   to={item.href}
                   className={cn(
-                    "flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors",
+                    "flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors",
                     isActive
                       ? "bg-teal-700 text-white shadow-sm"
                       : "text-[#1B2F3A] hover:bg-white/80"
                   )}
                 >
-                  <item.icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
+                  <span className="flex items-center gap-3 min-w-0">
+                    <item.icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {isMessages && unreadMessages > 0 && (
+                    <span
+                      className={cn(
+                        "px-2 py-0.5 rounded-full text-[11px] font-bold leading-none shrink-0",
+                        isActive
+                          ? "bg-white text-teal-800"
+                          : "bg-teal-700 text-white"
+                      )}
+                      aria-label={`${unreadMessages} unread messages`}
+                    >
+                      {unreadMessages > 99 ? "99+" : unreadMessages}
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -172,6 +221,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             const isActive =
               location.pathname === item.href ||
               (item.href !== "/settings" && location.pathname.startsWith(item.href + "/"));
+            const isMessages = item.label === "Messages";
             return (
               <Link
                 key={item.href}
@@ -181,7 +231,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   isActive ? "text-teal-700" : "text-slate-600 hover:text-teal-700"
                 )}
               >
-                <item.icon className="w-5 h-5 mb-0.5" />
+                <div className="relative">
+                  <item.icon className="w-5 h-5 mb-0.5" />
+                  {isMessages && unreadMessages > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-teal-700 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                      {unreadMessages > 99 ? "99+" : unreadMessages}
+                    </span>
+                  )}
+                </div>
                 <span className="truncate max-w-full">{item.label}</span>
               </Link>
             );
