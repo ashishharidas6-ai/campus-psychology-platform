@@ -485,10 +485,79 @@ export async function requestBooking(
 }
 
 export async function approveBooking(counselorId: string, bookingId: string): Promise<Booking> {
-  return withTransaction(
+  const [localBookings, localSlots] = await Promise.all([
+    readCollection("bookings"),
+    readCollection("slots"),
+  ]);
+  let remoteBookingToHydrate: Booking | null = null;
+  let remoteSlotToHydrate: Slot | null = null;
+
+  if (!localBookings.some((b) => b.id === bookingId)) {
+    try {
+      const { data: rb } = await supabase
+        .from("bookings")
+        .select("*")
+        .eq("id", bookingId)
+        .maybeSingle();
+      if (rb) {
+        remoteBookingToHydrate = {
+          id: rb.id,
+          slotId: rb.slot_id,
+          studentId: rb.student_id,
+          studentName: rb.student_name,
+          counselorId: rb.counselor_id,
+          counselorName: rb.counselor_name,
+          startsAt: rb.starts_at,
+          endsAt: rb.ends_at,
+          status: rb.status,
+          requestNote: rb.request_note ?? undefined,
+          declineReason: rb.decline_reason ?? undefined,
+          decidedAt: rb.decided_at ?? undefined,
+          createdAt: rb.created_at,
+          updatedAt: rb.updated_at,
+        };
+      }
+    } catch {
+      // Best-effort remote lookup
+    }
+  }
+
+  const targetSlotId = remoteBookingToHydrate?.slotId ?? localBookings.find((b) => b.id === bookingId)?.slotId;
+  if (targetSlotId && !localSlots.some((s) => s.id === targetSlotId)) {
+    try {
+      const { data: rs } = await supabase
+        .from("slots")
+        .select("*")
+        .eq("id", targetSlotId)
+        .maybeSingle();
+      if (rs) {
+        remoteSlotToHydrate = {
+          id: rs.id,
+          counselorId: rs.counselor_id,
+          counselorName: rs.counselor_name,
+          startsAt: rs.starts_at,
+          endsAt: rs.ends_at,
+          status: rs.status,
+          createdAt: rs.created_at,
+          updatedAt: rs.updated_at,
+        };
+      }
+    } catch {
+      // Best-effort remote lookup
+    }
+  }
+
+  const txResult = await withTransaction(
     ["users", "slots", "bookings", "notifications", "conversations", "audit"],
     (draft) => {
       const counselor = requireRole(draft.users, counselorId, ["counselor"]);
+      if (remoteBookingToHydrate && !draft.bookings.some((b) => b.id === remoteBookingToHydrate!.id)) {
+        draft.bookings.push(remoteBookingToHydrate);
+      }
+      if (remoteSlotToHydrate && !draft.slots.some((s) => s.id === remoteSlotToHydrate!.id)) {
+        draft.slots.push(remoteSlotToHydrate);
+      }
+
       const booking = draft.bookings.find((b) => b.id === bookingId);
       if (!booking) throw new ApiError("NotFound", "Booking request not found.");
       if (booking.counselorId !== counselorId) {
@@ -563,11 +632,12 @@ export async function approveBooking(counselorId: string, bookingId: string): Pr
       });
 
       // Create conversation if it doesn't exist
+      let createdConv: Conversation | null = null;
       const existingConv = draft.conversations.find(
         (c) => c.studentId === booking.studentId && c.counselorId === counselorId
       );
       if (!existingConv) {
-        draft.conversations.push({
+        createdConv = {
           id: makeId("conv"),
           studentId: booking.studentId,
           studentName: booking.studentName,
@@ -579,7 +649,8 @@ export async function approveBooking(counselorId: string, bookingId: string): Pr
           ],
           createdAt: nowIso,
           updatedAt: nowIso,
-        });
+        };
+        draft.conversations.push(createdConv);
       }
 
       draft.audit.push({
@@ -591,9 +662,60 @@ export async function approveBooking(counselorId: string, bookingId: string): Pr
         at: nowIso,
       });
 
-      return booking;
+      return { booking, slot, createdConv };
     }
   );
+
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session?.user?.id === counselorId) {
+      await supabase
+        .from("slots")
+        .update({ status: "booked", updated_at: txResult.slot.updatedAt })
+        .eq("id", txResult.slot.id);
+
+      await supabase
+        .from("bookings")
+        .update({
+          status: "approved",
+          decided_at: txResult.booking.decidedAt,
+          updated_at: txResult.booking.updatedAt,
+        })
+        .eq("id", txResult.booking.id);
+
+      await supabase
+        .from("bookings")
+        .update({
+          status: "declined",
+          decline_reason: "slot_taken",
+          decided_at: txResult.booking.decidedAt,
+          updated_at: txResult.booking.updatedAt,
+        })
+        .eq("slot_id", txResult.slot.id)
+        .neq("id", txResult.booking.id)
+        .eq("status", "requested");
+
+      if (txResult.createdConv) {
+        await supabase.from("conversations").upsert(
+          {
+            id: txResult.createdConv.id,
+            student_id: txResult.createdConv.studentId,
+            student_name: txResult.createdConv.studentName,
+            counselor_id: txResult.createdConv.counselorId,
+            counselor_name: txResult.createdConv.counselorName,
+            participants: txResult.createdConv.participants,
+            created_at: txResult.createdConv.createdAt,
+            updated_at: txResult.createdConv.updatedAt,
+          },
+          { onConflict: "id" }
+        );
+      }
+    }
+  } catch {
+    // Best-effort Supabase sync
+  }
+
+  return txResult.booking;
 }
 
 export async function declineBooking(
@@ -601,8 +723,43 @@ export async function declineBooking(
   bookingId: string,
   reason = "declined_by_counselor"
 ): Promise<Booking> {
-  return withTransaction(["users", "bookings", "notifications", "audit"], (draft) => {
+  const localBookings = await readCollection("bookings");
+  let remoteBookingToHydrate: Booking | null = null;
+  if (!localBookings.some((b) => b.id === bookingId)) {
+    try {
+      const { data: rb } = await supabase
+        .from("bookings")
+        .select("*")
+        .eq("id", bookingId)
+        .maybeSingle();
+      if (rb) {
+        remoteBookingToHydrate = {
+          id: rb.id,
+          slotId: rb.slot_id,
+          studentId: rb.student_id,
+          studentName: rb.student_name,
+          counselorId: rb.counselor_id,
+          counselorName: rb.counselor_name,
+          startsAt: rb.starts_at,
+          endsAt: rb.ends_at,
+          status: rb.status,
+          requestNote: rb.request_note ?? undefined,
+          declineReason: rb.decline_reason ?? undefined,
+          decidedAt: rb.decided_at ?? undefined,
+          createdAt: rb.created_at,
+          updatedAt: rb.updated_at,
+        };
+      }
+    } catch {
+      // Best-effort remote lookup
+    }
+  }
+
+  const declined = await withTransaction(["users", "bookings", "notifications", "audit"], (draft) => {
     const counselor = requireRole(draft.users, counselorId, ["counselor"]);
+    if (remoteBookingToHydrate && !draft.bookings.some((b) => b.id === remoteBookingToHydrate!.id)) {
+      draft.bookings.push(remoteBookingToHydrate);
+    }
     const booking = draft.bookings.find((b) => b.id === bookingId);
     if (!booking) throw new ApiError("NotFound", "Booking request not found.");
     if (booking.counselorId !== counselorId) {
@@ -639,6 +796,25 @@ export async function declineBooking(
 
     return booking;
   });
+
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session?.user?.id === counselorId) {
+      await supabase
+        .from("bookings")
+        .update({
+          status: "declined",
+          decline_reason: declined.declineReason ?? reason,
+          decided_at: declined.decidedAt,
+          updated_at: declined.updatedAt,
+        })
+        .eq("id", declined.id);
+    }
+  } catch {
+    // Best-effort Supabase sync
+  }
+
+  return declined;
 }
 
 export async function cancelBooking(actorId: string, bookingId: string): Promise<Booking> {
