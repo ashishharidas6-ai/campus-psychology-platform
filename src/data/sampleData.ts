@@ -120,6 +120,7 @@ export interface DocumentItem {
   reviewerId?: string;
   rejectReason?: string;
   fileRefId: string;
+  fileUrl?: string;
   createdAt: string;
   updatedAt: string;
 }
