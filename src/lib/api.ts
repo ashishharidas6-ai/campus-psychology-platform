@@ -15,7 +15,7 @@ import { generateSalt, hashPassword } from "@/lib/crypto";
 import { getCurrentUser } from "@/lib/auth";
 import { savePdfFile } from "@/lib/files";
 import { readCollection, resetDemoStore, withTransaction } from "@/lib/store";
-import { getISTDayKeyByOffset, getISTDateKey, istDateTimeToUTC } from "@/lib/time";
+import { formatISTDateTime, getISTDayKeyByOffset, getISTDateKey, istDateTimeToUTC } from "@/lib/time";
 import { supabase } from "@/integrations/supabase/client";
 
 export type ApiErrorCode = "NotAuthorized" | "NotFound" | "Conflict" | "Validation" | "Locked";
@@ -30,6 +30,38 @@ export class ApiError extends Error {
 }
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+const ONE_HOUR_MS = 60 * 60 * 1000;
+
+function isUuid(val?: string | null): boolean {
+  return Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
+}
+
+function makeUuid(): string {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return makeId("notif");
+}
+
+async function syncNotificationToSupabase(notif: NotificationItem): Promise<void> {
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session?.user?.id) return;
+    if (!isUuid(notif.userId)) return;
+
+    await supabase.from("notifications").insert({
+      id: isUuid(notif.id) ? notif.id : crypto.randomUUID(),
+      user_id: notif.userId,
+      type: notif.type,
+      message: notif.message,
+      booking_id: isUuid(notif.bookingId) ? notif.bookingId : null,
+      read_at: notif.readAt,
+      created_at: notif.createdAt,
+    });
+  } catch {
+    // Best-effort Supabase sync; local store remains authoritative fallback
+  }
+}
 
 function makeId(prefix: string): string {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -858,15 +890,16 @@ export async function cancelBooking(actorId: string, bookingId: string): Promise
     }
 
     const recipientId = isStudentOwner ? booking.counselorId : booking.studentId;
-    draft.notifications.push({
-      id: makeId("notif"),
+    const cancelNotification: NotificationItem = {
+      id: makeUuid(),
       userId: recipientId,
       type: "booking_cancelled",
-      message: `${actor.name} cancelled the appointment.`,
+      message: `${actor.name} cancelled the appointment scheduled for ${formatISTDateTime(booking.startsAt)}.`,
       bookingId: booking.id,
       readAt: null,
       createdAt: nowIso,
-    });
+    };
+    draft.notifications.push(cancelNotification);
 
     draft.audit.push({
       id: makeId("audit"),
@@ -877,9 +910,9 @@ export async function cancelBooking(actorId: string, bookingId: string): Promise
       at: nowIso,
     });
 
-    const result = { booking, wasApproved };
+    const result = { booking, wasApproved, cancelNotification };
     return result;
-  }).then(async ({ booking: cancelledBooking, wasApproved }) => {
+  }).then(async ({ booking: cancelledBooking, wasApproved, cancelNotification }) => {
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       if (sessionData.session?.user?.id === actorId) {
@@ -901,6 +934,8 @@ export async function cancelBooking(actorId: string, bookingId: string): Promise
             .eq("id", cancelledBooking.slotId)
             .eq("status", "booked");
         }
+
+        await syncNotificationToSupabase(cancelNotification);
       }
     } catch {
       // Best-effort Supabase sync; local store remains authoritative fallback
@@ -1033,20 +1068,144 @@ export async function listPendingBySlot(counselorId: string): Promise<PendingSlo
 export async function listNotifications(userId: string): Promise<NotificationItem[]> {
   const users = await readCollection("users");
   requireUser(users, userId);
-  const notifications = await readCollection("notifications");
-  return notifications
-    .filter((n) => n.userId === userId)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const localNotifications = (await readCollection("notifications")).filter(
+    (n) => n.userId === userId
+  );
+
+  let remoteNotifications: NotificationItem[] = [];
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session?.user?.id === userId && isUuid(userId)) {
+      const { data } = await supabase
+        .from("notifications")
+        .select("*")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(50);
+
+      if (data) {
+        remoteNotifications = data.map((row) => ({
+          id: row.id,
+          userId: row.user_id,
+          type: row.type as NotificationItem["type"],
+          message: row.message,
+          bookingId: row.booking_id ?? undefined,
+          readAt: row.read_at,
+          createdAt: row.created_at ?? new Date().toISOString(),
+        }));
+      }
+    }
+  } catch {
+    // Best-effort Supabase read; local store remains authoritative fallback
+  }
+
+  const byId = new Map<string, NotificationItem>();
+  for (const n of remoteNotifications) {
+    byId.set(n.id, n);
+  }
+  for (const n of localNotifications) {
+    if (!byId.has(n.id)) {
+      byId.set(n.id, n);
+    }
+  }
+
+  return Array.from(byId.values()).sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt)
+  );
 }
 
 export async function markNotificationRead(userId: string, id: string): Promise<void> {
+  const readAt = new Date().toISOString();
   await withTransaction(["users", "notifications"], (draft) => {
     requireUser(draft.users, userId);
     const notif = draft.notifications.find((n) => n.id === id && n.userId === userId);
     if (notif && !notif.readAt) {
-      notif.readAt = new Date().toISOString();
+      notif.readAt = readAt;
     }
   });
+
+  if (isUuid(id)) {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData.session?.user?.id === userId) {
+        await supabase
+          .from("notifications")
+          .update({ read_at: readAt })
+          .eq("id", id)
+          .eq("user_id", userId)
+          .is("read_at", null);
+      }
+    } catch {
+      // Best-effort Supabase sync
+    }
+  }
+}
+
+export async function checkUpcomingSessionReminders(
+  userId: string
+): Promise<NotificationItem[]> {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const createdReminders = await withTransaction(
+    ["users", "bookings", "notifications"],
+    (draft) => {
+      const user = requireUser(draft.users, userId);
+      if (user.role !== "student") {
+        return [] as NotificationItem[];
+      }
+
+      const newReminders: NotificationItem[] = [];
+      const upcomingBookings = draft.bookings.filter(
+        (b) => b.studentId === userId && b.status === "approved"
+      );
+
+      for (const booking of upcomingBookings) {
+        const startMs = new Date(booking.startsAt).getTime();
+        const diffMs = startMs - nowMs;
+        if (diffMs <= 0 || diffMs > ONE_HOUR_MS) {
+          continue;
+        }
+
+        const alreadyNotified = draft.notifications.some(
+          (n) =>
+            n.userId === userId &&
+            n.type === "session_reminder" &&
+            n.bookingId === booking.id
+        );
+        if (alreadyNotified) {
+          continue;
+        }
+
+        const minsRemaining = Math.max(1, Math.round(diffMs / 60000));
+        const timeLabel = formatISTDateTime(booking.startsAt);
+        const message =
+          minsRemaining >= 55
+            ? `Reminder: Your session with ${booking.counselorName} is in about 1 hour (${timeLabel}).`
+            : `Reminder: Your session with ${booking.counselorName} starts in ${minsRemaining} minute${minsRemaining === 1 ? "" : "s"} (${timeLabel}).`;
+
+        const reminder: NotificationItem = {
+          id: makeUuid(),
+          userId,
+          type: "session_reminder",
+          message,
+          bookingId: booking.id,
+          readAt: null,
+          createdAt: nowIso,
+        };
+        draft.notifications.push(reminder);
+        newReminders.push(reminder);
+      }
+
+      return newReminders;
+    }
+  );
+
+  for (const reminder of createdReminders) {
+    await syncNotificationToSupabase(reminder);
+  }
+
+  return createdReminders;
 }
 
 // ============================================================================

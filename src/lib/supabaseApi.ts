@@ -16,6 +16,7 @@ import type {
 import { supabase } from "@/integrations/supabase/client";
 import { generateSalt, hashPassword } from "@/lib/crypto";
 import { ApiError } from "@/lib/api";
+import { formatISTDateTime } from "@/lib/time";
 
 type DbUser = {
   id: string;
@@ -946,10 +947,10 @@ export async function cancelBooking(actorId: string, bookingId: string): Promise
 
   const recipientId = isStudentOwner ? booking.counselorId : booking.studentId;
   await supabase.from("notifications").insert({
-    id: makeId("notif"),
+    id: crypto.randomUUID(),
     user_id: recipientId,
     type: "booking_cancelled",
-    message: `${actor.name} cancelled the appointment.`,
+    message: `${actor.name} cancelled the appointment scheduled for ${formatISTDateTime(booking.startsAt)}.`,
     booking_id: booking.id,
     read_at: null,
     created_at: nowIso,

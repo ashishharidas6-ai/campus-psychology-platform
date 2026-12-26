@@ -62,7 +62,7 @@ export interface Booking {
 export interface NotificationItem {
   id: string;
   userId: string;
-  type: "booking_approved" | "booking_declined" | "booking_cancelled" | "booking_requested" | "document_reviewed";
+  type: "booking_approved" | "booking_declined" | "booking_cancelled" | "booking_requested" | "document_reviewed" | "session_reminder";
   message: string;
   bookingId?: string;
   readAt: string | null;
