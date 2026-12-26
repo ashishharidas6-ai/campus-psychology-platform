@@ -2224,7 +2224,7 @@ export function subscribeToRealtimeConversations(
   onUpdate: () => void
 ): () => void {
   const channel = supabase
-    .channel("conversations:all")
+    .channel(`conversations:all:${crypto.randomUUID()}`)
     .on(
       "postgres_changes",
       {
