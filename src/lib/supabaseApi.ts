@@ -2119,71 +2119,24 @@ export async function upsertStudentProfile(
   payload: StudentRegistrationPayload
 ): Promise<PublicUser> {
   const normalizedEmail = payload.email.trim().toLowerCase();
-  const fullName = `${payload.firstname.trim()} ${payload.lastname.trim()}`.trim();
-  const nowIso = new Date().toISOString();
 
-  const { data: existing } = await supabase
-    .from("users")
-    .select("*")
-    .eq("id", payload.id)
-    .maybeSingle();
+  const { data, error } = await supabase.rpc("upsert_student_registration", {
+    p_id: payload.id,
+    p_email: normalizedEmail,
+    p_firstname: payload.firstname.trim(),
+    p_lastname: payload.lastname.trim(),
+    p_year: payload.year,
+    p_semester: payload.semester,
+    p_batch: payload.batch.trim(),
+    p_avatar_url: payload.avatarUrl ?? null,
+  });
 
-  if (existing) {
-    const { data: updated, error } = await supabase
-      .from("users")
-      .update({
-        name: fullName,
-        email: normalizedEmail,
-        firstname: payload.firstname.trim(),
-        lastname: payload.lastname.trim(),
-        year: payload.year,
-        semester: payload.semester,
-        batch: payload.batch.trim(),
-        avatar_url: payload.avatarUrl ?? null,
-        registration_completed: true,
-        updated_at: nowIso,
-      })
-      .eq("id", payload.id)
-      .select("*")
-      .single();
-
-    if (error || !updated) {
-      throw new ApiError("Validation", error?.message || "Failed to update student profile.");
-    }
-    return toPublicUserFromDb(updated as DbUser);
-  }
-
-  const { data: inserted, error } = await supabase
-    .from("users")
-    .insert({
-      id: payload.id,
-      role: "student",
-      name: fullName,
-      email: normalizedEmail,
-      department: `Batch ${payload.batch.trim()} • Year ${payload.year}`,
-      firstname: payload.firstname.trim(),
-      lastname: payload.lastname.trim(),
-      year: payload.year,
-      semester: payload.semester,
-      batch: payload.batch.trim(),
-      avatar_url: payload.avatarUrl ?? null,
-      registration_completed: true,
-      password_hash: "",
-      salt: "",
-      must_change_password: false,
-      failed_attempts: 0,
-      locked_until: null,
-      created_at: nowIso,
-      updated_at: nowIso,
-    })
-    .select("*")
-    .single();
-
-  if (error || !inserted) {
+  const row = Array.isArray(data) ? data[0] : data;
+  if (error || !row) {
     throw new ApiError("Validation", error?.message || "Failed to save student profile.");
   }
 
-  return toPublicUserFromDb(inserted as DbUser);
+  return toPublicUserFromDb(row as DbUser);
 }
 
 export type RealtimeConnectionStatus = "connecting" | "connected" | "disconnected";
