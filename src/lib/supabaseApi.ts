@@ -1331,6 +1331,21 @@ export async function sendMessage(
 
   if (insertError) throw new ApiError("Validation", insertError.message);
 
+  // Notify the other participant of the new message
+  const recipientId =
+    conversation.studentId === userId
+      ? conversation.counselorId
+      : conversation.studentId;
+  await supabase.from("notifications").insert({
+    id: makeId("notif"),
+    user_id: recipientId,
+    type: "booking_requested",
+    message: `New message from ${user.name}`,
+    booking_id: null,
+    read_at: null,
+    created_at: nowIso,
+  });
+
   return toMessageFromDb(inserted as DbMessage);
 }
 
@@ -2245,6 +2260,33 @@ export function subscribeToRealtimeConversations(
       },
       () => {
         onUpdate();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}
+
+export function subscribeToRealtimeNotifications(
+  userId: string,
+  onNewNotification: (notification: NotificationItem) => void
+): () => void {
+  const channel = supabase
+    .channel(`notifications:user:${userId}:${crypto.randomUUID()}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "notifications",
+        filter: `user_id=eq.${userId}`,
+      },
+      (payload) => {
+        if (payload.new) {
+          onNewNotification(toNotificationFromDb(payload.new as DbNotification));
+        }
       }
     )
     .subscribe();

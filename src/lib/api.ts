@@ -1269,7 +1269,7 @@ export async function sendMessage(
     }
   }
 
-  const sentMessage = await withTransaction(["users", "conversations", "bookings", "messages"], (draft) => {
+  const sentMessage = await withTransaction(["users", "conversations", "bookings", "messages", "notifications"], (draft) => {
     const user = requireRole(draft.users, userId, ["student", "counselor"]);
     const conv = draft.conversations.find((c) => c.id === conversationId);
     if (!conv) throw new ApiError("NotFound", "Conversation not found.");
@@ -1306,6 +1306,18 @@ export async function sendMessage(
       participant.lastReadAt = nowIso;
     }
     conv.updatedAt = nowIso;
+
+    // Notify the other participant of the new message
+    const recipientId = conv.studentId === userId ? conv.counselorId : conv.studentId;
+    draft.notifications.push({
+      id: makeId("notif"),
+      userId: recipientId,
+      type: "booking_requested",
+      message: `New message from ${user.name}`,
+      bookingId: undefined,
+      readAt: null,
+      createdAt: nowIso,
+    });
 
     return msg;
   });

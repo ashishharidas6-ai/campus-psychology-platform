@@ -3,6 +3,7 @@ import { Bell, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { listNotifications, markNotificationRead } from "@/lib/api";
+import { subscribeToRealtimeNotifications } from "@/lib/supabaseApi";
 import { getSession } from "@/lib/auth";
 import { subscribeToStore } from "@/lib/store";
 import type { NotificationItem } from "@/data/sampleData";
@@ -25,10 +26,19 @@ export function NotificationBell() {
 
   useEffect(() => {
     load();
-    return subscribeToStore((cols) => {
+    const unsubStore = subscribeToStore((cols) => {
       if (cols.includes("notifications")) load();
     });
-  }, [load]);
+    const unsubRealtime = user?.id
+      ? subscribeToRealtimeNotifications(user.id, () => {
+          load();
+        })
+      : undefined;
+    return () => {
+      unsubStore();
+      unsubRealtime?.();
+    };
+  }, [load, user?.id]);
 
   const unreadCount = notifications.filter((n) => !n.readAt).length;
 
