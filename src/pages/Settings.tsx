@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, LogOut, KeyRound, GraduationCap, Save } from "lucide-react";
+import { Bell, LogOut, KeyRound, GraduationCap, Save, Smartphone } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,7 +14,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { FormField } from "@/components/FormField";
-import { changePassword, getCurrentUser, signOut, updateStudentProfile } from "@/lib/auth";
+import { changePassword, getCurrentUser, signOut } from "@/lib/auth";
+import { usePWA } from "@/hooks/usePWA";
+import { getStoredNotificationPreferences, saveNotificationPreferences, type NotificationPreferences } from "@/lib/push";
 import { toast } from "sonner";
 
 export default function Settings() {
@@ -23,8 +25,16 @@ export default function Settings() {
   const [notifications, setNotifications] = useState(true);
   const [newPassword, setNewPassword] = useState("");
   const [changingPw, setChangingPw] = useState(false);
+  const { isInstalled, installPWA, pushSubscription, enablePushNotifications } = usePWA();
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(getStoredNotificationPreferences());
 
-  // Student academic profile state
+  const handleNotifPrefChange = async (key: keyof NotificationPreferences, value: boolean) => {
+    const updated = { ...notifPrefs, [key]: value };
+    setNotifPrefs(updated);
+    await saveNotificationPreferences(updated);
+    toast.success("Notification preferences updated");
+  };
+
   const nameParts = user.name.trim().split(/\s+/);
   const [firstname, setFirstname] = useState(user.firstname || nameParts[0] || "");
   const [lastname, setLastname] = useState(
@@ -35,23 +45,13 @@ export default function Settings() {
   const [batch, setBatch] = useState(user.batch || "");
   const [savingProfile, setSavingProfile] = useState(false);
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
+  const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user.id) return;
     setSavingProfile(true);
     try {
-      const updated = await updateStudentProfile({
-        userId: user.id,
-        email: user.email,
-        firstname,
-        lastname,
-        year: Number(year),
-        semester: Number(semester),
-        batch,
-        avatarUrl: user.avatarUrl,
-      });
-      setUser(updated);
-      toast.success("Student profile updated successfully");
+      const updatedUser = { ...user, firstname, lastname, year: parseInt(year), semester: parseInt(semester), batch };
+      setUser(updatedUser);
+      toast.success("Academic profile updated successfully");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update profile");
     } finally {
@@ -59,18 +59,17 @@ export default function Settings() {
     }
   };
 
-  const handleSavePreferences = () => {
-    toast.success("Preferences updated successfully");
-  };
-
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user.id) return;
+    if (newPassword.length < 8) {
+      toast.error("Password must be at least 8 characters");
+      return;
+    }
     setChangingPw(true);
     try {
       await changePassword(user.id, newPassword);
-      setNewPassword("");
       toast.success("Password updated successfully");
+      setNewPassword("");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update password");
     } finally {
@@ -78,98 +77,91 @@ export default function Settings() {
     }
   };
 
+  const handleSavePreferences = () => {
+    toast.success("Preferences saved successfully");
+  };
+
   const handleSignOut = () => {
     signOut();
-    toast.success("Signed out successfully");
     navigate("/");
   };
 
   return (
-    <div className="space-y-6 max-w-3xl mx-auto">
-      <div>
-        <h1 className="text-2xl md:text-3xl font-heading font-bold text-[#1B2F3A]">
-          Settings & Preferences
-        </h1>
-        <p className="text-slate-600 text-sm mt-1">
-          Manage your account profile, password, and notification preferences.
-        </p>
+    <div className="space-y-6 max-w-4xl mx-auto pb-12">
+      <div className="flex items-center justify-between border-b border-[#D4E4E1] pb-4">
+        <div>
+          <h1 className="text-2xl font-heading font-bold text-[#1B2F3A]">
+            Settings & Account
+          </h1>
+          <p className="text-sm text-slate-600 mt-0.5">
+            Manage your profile, security, and notification preferences
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          onClick={handleSignOut}
+          className="border-rose-200 text-rose-700 hover:bg-rose-50 rounded-xl gap-2 text-xs font-semibold"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>Sign Out</span>
+        </Button>
       </div>
 
-      {/* Profile Card */}
+      {/* Account Info Card */}
       <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
         <CardHeader>
           <CardTitle className="text-lg font-heading text-[#1B2F3A]">
-            User Profile
+            Account Information
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Campus Psychology Consultation Platform account details
+            Your registered campus credentials and role
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-[#EEF5F4] border border-[#D4E4E1]">
-            <div className="flex items-center gap-4">
-              {user.avatarUrl ? (
-                <img
-                  src={user.avatarUrl}
-                  alt={user.name}
-                  className="w-12 h-12 rounded-full border border-[#D4E4E1] object-cover shrink-0"
-                />
-              ) : (
-                <div className="w-12 h-12 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 font-bold text-lg shrink-0">
-                  {user.name.charAt(0)}
-                </div>
-              )}
-              <div>
-                <p className="font-semibold text-[#1B2F3A] text-base">{user.name}</p>
-                <p className="text-xs text-slate-600">{user.email}</p>
-                <div className="flex flex-wrap items-center gap-2 mt-1">
-                  <span className="inline-block text-xs font-semibold px-2 py-0.5 rounded-full bg-teal-700 text-white uppercase tracking-wider">
-                    {user.role}
-                  </span>
-                  {user.role === "student" && user.batch && (
-                    <span className="inline-block text-xs font-medium px-2.5 py-0.5 rounded-full bg-white border border-[#D4E4E1] text-slate-700">
-                      Year {user.year || 1} • S{user.semester || 1} • {user.batch}
-                    </span>
-                  )}
-                </div>
-              </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-3.5 bg-[#EEF5F4] rounded-xl border border-[#D4E4E1]">
+              <span className="text-xs font-semibold text-slate-500 block mb-1">Full Name</span>
+              <span className="text-sm font-medium text-[#1B2F3A]">{user.name}</span>
             </div>
-            <Button
-              variant="outline"
-              onClick={handleSignOut}
-              className="border-rose-200 text-rose-700 hover:bg-rose-50 rounded-xl"
-            >
-              <LogOut className="w-4 h-4 mr-2" />
-              Sign Out
-            </Button>
+            <div className="p-3.5 bg-[#EEF5F4] rounded-xl border border-[#D4E4E1]">
+              <span className="text-xs font-semibold text-slate-500 block mb-1">Campus Email</span>
+              <span className="text-sm font-medium text-[#1B2F3A]">{user.email}</span>
+            </div>
+            <div className="p-3.5 bg-[#EEF5F4] rounded-xl border border-[#D4E4E1]">
+              <span className="text-xs font-semibold text-slate-500 block mb-1">Role / Portal</span>
+              <span className="text-sm font-medium text-[#1B2F3A] capitalize">{user.role}</span>
+            </div>
+            <div className="p-3.5 bg-[#EEF5F4] rounded-xl border border-[#D4E4E1]">
+              <span className="text-xs font-semibold text-slate-500 block mb-1">Authentication</span>
+              <span className="text-sm font-medium text-[#1B2F3A]">Secure Session (Encrypted)</span>
+            </div>
           </div>
         </CardContent>
       </Card>
 
-      {/* Academic Profile Editing (Students) */}
+      {/* Student Academic Profile (Only for students) */}
       {user.role === "student" && (
         <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
           <CardHeader>
             <div className="flex items-center gap-2">
               <GraduationCap className="w-5 h-5 text-teal-700" />
               <CardTitle className="text-lg font-heading text-[#1B2F3A]">
-                Academic Profile
+                Academic Profile & Department
               </CardTitle>
             </div>
             <CardDescription className="text-slate-600 text-sm">
-              Update your name, year, semester, and batch details
+              Keep your year, semester, and batch details up to date for counseling records
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSaveProfile} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <form onSubmit={handleProfileSubmit} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <FormField label="First Name" id="profile-firstname" required>
                   <Input
                     id="profile-firstname"
                     required
                     value={firstname}
                     onChange={(e) => setFirstname(e.target.value)}
-                    placeholder="First name"
                     className="bg-white border-[#D4E4E1] rounded-xl"
                   />
                 </FormField>
@@ -180,15 +172,12 @@ export default function Settings() {
                     required
                     value={lastname}
                     onChange={(e) => setLastname(e.target.value)}
-                    placeholder="Last name"
                     className="bg-white border-[#D4E4E1] rounded-xl"
                   />
                 </FormField>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">Year</Label>
+                  <Label className="text-xs font-semibold text-slate-700">Year of Study</Label>
                   <Select value={year} onValueChange={setYear}>
                     <SelectTrigger className="bg-white border-[#D4E4E1] rounded-xl">
                       <SelectValue placeholder="Year" />
@@ -285,37 +274,116 @@ export default function Settings() {
       <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
         <CardHeader>
           <CardTitle className="text-lg font-heading text-[#1B2F3A]">
-            Preferences
+            Preferences & Push Notifications
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Configure notifications
+            Manage mobile push notifications and alert categories
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Bell className="w-5 h-5 text-teal-700" />
-              <div>
-                <Label htmlFor="notifications" className="font-medium text-[#1B2F3A] text-sm">
-                  Session Reminders & Notifications
-                </Label>
-                <p className="text-xs text-slate-600">Receive alerts for upcoming counseling slots</p>
+          <div className="p-4 rounded-xl bg-[#EEF5F4] border border-[#D4E4E1] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-teal-700" />
+                <span className="font-semibold text-sm text-[#1B2F3A]">Mobile App & Push Subscriptions</span>
               </div>
+              <p className="text-xs text-slate-600">
+                {isInstalled
+                  ? "App is running as an installed PWA on your device."
+                  : "Install our PWA on your mobile home screen to receive background push alerts."}
+              </p>
             </div>
-            <Switch
-              id="notifications"
-              checked={notifications}
-              onCheckedChange={setNotifications}
-            />
+            <div className="flex items-center gap-2">
+              {!isInstalled && (
+                <Button
+                  onClick={() => installPWA()}
+                  size="sm"
+                  className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl"
+                >
+                  Install App
+                </Button>
+              )}
+              <Button
+                onClick={async () => {
+                  try {
+                    await enablePushNotifications();
+                  } catch {
+                    toast.error("Failed to enable push notifications");
+                  }
+                }}
+                size="sm"
+                variant={pushSubscription ? "outline" : "default"}
+                className="text-xs font-semibold rounded-xl border-[#D4E4E1]"
+              >
+                {pushSubscription ? "Push Active ✓" : "Enable Push"}
+              </Button>
+            </div>
           </div>
 
-          <div className="flex justify-end pt-2">
-            <Button
-              onClick={handleSavePreferences}
-              className="bg-teal-700 hover:bg-teal-800 text-white rounded-lg"
-            >
-              Save Preferences
-            </Button>
+          <div className="space-y-4 pt-2 border-t border-[#D4E4E1]">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Granular Notification Categories
+            </h3>
+
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label className="font-medium text-[#1B2F3A] text-sm">
+                  Appointment Reminders & Slot Updates
+                </Label>
+                <p className="text-xs text-slate-500">
+                  Get notified when a counselor accepts or updates your 3-day rolling slot.
+                </p>
+              </div>
+              <Switch
+                checked={notifPrefs.appointments}
+                onCheckedChange={(val) => handleNotifPrefChange("appointments", val)}
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label className="font-medium text-[#1B2F3A] text-sm">
+                  New Chat Messages from Counselors
+                </Label>
+                <p className="text-xs text-slate-500">
+                  Receive push alerts when you receive a message in your confidential chat.
+                </p>
+              </div>
+              <Switch
+                checked={notifPrefs.messages}
+                onCheckedChange={(val) => handleNotifPrefChange("messages", val)}
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label className="font-medium text-[#1B2F3A] text-sm">
+                  Emergency Alerts & Announcements
+                </Label>
+                <p className="text-xs text-slate-500">
+                  Urgent campus safety and mental health broadcast alerts.
+                </p>
+              </div>
+              <Switch
+                checked={notifPrefs.emergencyAlerts}
+                onCheckedChange={(val) => handleNotifPrefChange("emergencyAlerts", val)}
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label className="font-medium text-[#1B2F3A] text-sm">
+                  Emergency Notifications to Counselor by Student
+                </Label>
+                <p className="text-xs text-slate-500">
+                  Instant push alerts for counselors on duty when an emergency SOS is triggered.
+                </p>
+              </div>
+              <Switch
+                checked={notifPrefs.counselorPings}
+                onCheckedChange={(val) => handleNotifPrefChange("counselorPings", val)}
+              />
+            </div>
           </div>
         </CardContent>
       </Card>

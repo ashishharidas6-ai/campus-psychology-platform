@@ -59,15 +59,46 @@ export async function unsubscribeFromPush(endpoint: string): Promise<void> {
   }
 }
 
-export async function getPushSubscriptions(): Promise<any[]> {
-  const { data, error } = await supabase
-    .from(PUSH_SUBSCRIPTIONS_TABLE)
-    .select("*");
+export interface NotificationPreferences {
+  appointments: boolean;
+  messages: boolean;
+  emergencyAlerts: boolean;
+  counselorPings: boolean;
+}
 
-  if (error) {
-    console.error("[push] Failed to fetch subscriptions:", error);
-    return [];
+const PREFS_STORAGE_KEY = "campus_care_notification_prefs";
+
+export function getStoredNotificationPreferences(): NotificationPreferences {
+  if (typeof window !== "undefined" && window.localStorage) {
+    const saved = localStorage.getItem(PREFS_STORAGE_KEY);
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch {
+        // Fallback
+      }
+    }
+  }
+  return {
+    appointments: true,
+    messages: true,
+    emergencyAlerts: true,
+    counselorPings: true,
+  };
+}
+
+export async function saveNotificationPreferences(prefs: NotificationPreferences): Promise<void> {
+  if (typeof window !== "undefined" && window.localStorage) {
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
   }
 
-  return data || [];
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user) {
+    await supabase.from("profiles").update({
+      push_appointments_enabled: prefs.appointments,
+      push_messages_enabled: prefs.messages,
+      push_emergency_enabled: prefs.emergencyAlerts,
+      push_counselor_alerts_enabled: prefs.counselorPings,
+    }).eq("id", user.id);
+  }
 }
