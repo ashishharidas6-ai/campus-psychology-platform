@@ -1305,7 +1305,7 @@ export async function sendMessage(
     .eq("counselor_id", conversation.counselorId);
 
   const hasActiveOrCompleted = bookings?.some(
-    (b) => (b.status === "approved" || b.status === "completed")
+    (b) => b.student_id === conversation.studentId && b.counselor_id === conversation.counselorId && (b.status === "approved" || b.status === "completed")
   );
 
   if (!hasActiveOrCompleted) {
