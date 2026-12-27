@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Brain, Shield, Calendar, UserCheck, ArrowRight, Lock, Mail, Info, Chrome } from "lucide-react";
+import { Brain, Shield, Calendar, UserCheck, ArrowRight, Lock, Mail, Info, Chrome, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,9 +10,12 @@ import { EmergencyHeader } from "@/components/EmergencyHeader";
 import { DemoBanner } from "@/components/DemoBanner";
 import { signIn, signInWithGoogle } from "@/lib/auth";
 import { toast } from "sonner";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
 
 export default function Landing() {
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [selectedPortal, setSelectedPortal] = useState<"student" | "counselor" | "admin" | null>(null);
   const [email, setEmail] = useState("");
@@ -100,6 +103,17 @@ export default function Landing() {
 
         <div className="flex items-center gap-2 shrink-0">
           <EmergencyHeader />
+          {isMobile && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-[#1B2F3A] hover:bg-[#EEF5F4] rounded-lg"
+              aria-label="Install App"
+              title="Install App"
+            >
+              <Download className="w-4 h-4" />
+            </Button>
+          )}
         </div>
       </header>
 
@@ -314,6 +328,8 @@ export default function Landing() {
       <footer className="border-t border-[#D4E4E1] py-6 px-6 text-center text-xs text-slate-500">
         Campus Psychology Consultation Platform • All times in IST (Asia/Kolkata)
       </footer>
+
+      <PWAInstallPrompt />
     </div>
   );
 }

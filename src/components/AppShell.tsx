@@ -19,6 +19,7 @@ import { EmergencyHeader } from "./EmergencyHeader";
 import { DemoBanner } from "./DemoBanner";
 import { NotificationBell } from "./NotificationBell";
 import { RealtimeNotificationToast } from "./RealtimeNotificationToast";
+import { OfflineIndicator } from "./OfflineIndicator";
 import { getCurrentUser, signOut, type UserRole } from "@/lib/auth";
 import { listConversations } from "@/lib/api";
 import { consumeReseededNotice, subscribeToStore } from "@/lib/store";
@@ -106,6 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen bg-white text-[#1B2F3A] flex flex-col">
       <DemoBanner />
       <RealtimeNotificationToast />
+      <OfflineIndicator />
       <div className="flex-1 flex flex-col md:flex-row">
         {/* Desktop Left Side Navigation */}
         <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:top-[33px] md:bottom-0 bg-[#EEF5F4] border-r border-[#D4E4E1] z-30">

@@ -1,0 +1,191 @@
+import { useEffect, useState, useCallback } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { subscribeToPush, unsubscribeFromPush } from "@/lib/push";
+import { toast } from "sonner";
+
+export interface PWAState {
+  isOnline: boolean;
+  isInstallable: boolean;
+  isInstalled: boolean;
+  isIOS: boolean;
+  isAndroid: boolean;
+  deferredPrompt: any | null;
+  pushSubscription: PushSubscription | null;
+  pushPermission: NotificationPermission;
+  installPWA: () => Promise<void>;
+  enablePushNotifications: () => Promise<void>;
+  disablePushNotifications: () => Promise<void>;
+}
+
+const isIOS = () => {
+  return /iPad|iPhone|iPod/.test(navigator.platform) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+};
+
+const isAndroid = () => {
+  return /Android/.test(navigator.platform) || /Android/.test(navigator.userAgent);
+};
+
+const isStandalone = () => {
+  return window.matchMedia("(display-mode: standalone)").matches || (window.navigator as any).standalone === true;
+};
+
+export function registerPWA() {
+  if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).then((registration) => {
+      console.log("[PWA] Service Worker registered:", registration.scope);
+    }).catch((error) => {
+      console.error("[PWA] Service Worker registration failed:", error);
+    });
+  }
+}
+
+export function usePWA(): PWAState {
+  const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
+  const [isInstallable, setIsInstallable] = useState<boolean>(false);
+  const [isInstalled, setIsInstalled] = useState<boolean>(isStandalone());
+  const [deferredPrompt, setDeferredPrompt] = useState<any | null>(null);
+  const [pushSubscription, setPushSubscription] = useState<PushSubscription | null>(null);
+  const [pushPermission, setPushPermission] = useState<NotificationPermission>("default");
+
+  const platform = isIOS();
+  const android = isAndroid();
+
+  // Check if app is already installed (running as standalone PWA)
+  useEffect(() => {
+    setIsInstalled(isStandalone());
+  }, []);
+
+  // Listen for beforeinstallprompt event (Android Chrome)
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as any);
+      setIsInstallable(true);
+    };
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    return () => window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+  }, []);
+
+  // Online/offline detection
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  // Check push notification permission and subscription on mount
+  useEffect(() => {
+    if ("Notification" in window) {
+      setPushPermission(Notification.permission);
+    }
+
+    if ("serviceWorker" in navigator && "PushManager" in window) {
+      navigator.serviceWorker.ready.then((registration) => {
+        return registration.pushManager.getSubscription();
+      }).then((subscription) => {
+        setPushSubscription(subscription);
+      }).catch(() => {
+        // Push not supported or error
+      });
+    }
+  }, []);
+
+  // Install the PWA (Android)
+  const installPWA = useCallback(async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === "accepted") {
+        setIsInstallable(false);
+        setDeferredPrompt(null);
+        toast.success("App installed successfully!");
+      } else {
+        toast.info("Installation dismissed.");
+      }
+    } else if (platform) {
+      // iOS: show instructions
+      toast.info("Tap Share → Add to Home Screen to install the app.");
+    } else {
+      toast.info("Installation not available on this browser.");
+    }
+  }, [deferredPrompt, platform]);
+
+  // Request push notification permission and subscribe
+  const enablePushNotifications = useCallback(async () => {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      toast.error("Push notifications are not supported on this browser.");
+      return;
+    }
+
+    try {
+      const permission = await Notification.requestPermission();
+      setPushPermission(permission);
+
+      if (permission !== "granted") {
+        toast.error("Push notification permission was not granted.");
+        return;
+      }
+
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: getVAPIDKey(),
+      });
+
+      setPushSubscription(subscription);
+
+      // Send subscription to Supabase
+      await subscribeToPush(subscription);
+
+      toast.success("Push notifications enabled!");
+    } catch (err) {
+      console.error("[usePWA] Failed to enable push notifications:", err);
+      toast.error("Failed to enable push notifications.");
+    }
+  }, []);
+
+  // Disable push notifications
+  const disablePushNotifications = useCallback(async () => {
+    if (pushSubscription) {
+      await pushSubscription.unsubscribe();
+      setPushSubscription(null);
+      await unsubscribeFromPush(pushSubscription.endpoint);
+      toast.success("Push notifications disabled.");
+    }
+  }, [pushSubscription]);
+
+  return {
+    isOnline,
+    isInstallable,
+    isInstalled,
+    isIOS: platform,
+    isAndroid: android,
+    deferredPrompt,
+    pushSubscription,
+    pushPermission,
+    installPWA,
+    enablePushNotifications,
+    disablePushNotifications,
+  };
+}
+
+function getVAPIDKey(): Uint8Array {
+  // VAPID public key - base64 URL encoded
+  // In production, this should come from your push notification service
+  const vapidPublicKey = "BGn3xJ8K2mP5qR7vW9nZ1sA4cD6fG8hJ2kL4mN6oP8qR0tU2vW4xY6zA1bC3dE5fG7hI9jK";
+  const base64 = vapidPublicKey.replace(/_/g, "/").replace(/-/g, "+");
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}

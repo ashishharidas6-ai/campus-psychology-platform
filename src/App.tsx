@@ -1,6 +1,8 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { AppShell } from "@/components/AppShell";
+import { OfflineIndicator } from "@/components/OfflineIndicator";
+import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
 import { getSession, type UserRole } from "@/lib/auth";
 
 // Pages
@@ -44,6 +46,8 @@ export function App() {
   return (
     <Router>
       <Toaster position="top-right" richColors />
+      <OfflineIndicator />
+      <PWAInstallPrompt />
       <Routes>
         {/* Public Routes */}
         <Route path="/" element={<Landing />} />
