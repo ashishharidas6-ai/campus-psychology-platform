@@ -10,6 +10,7 @@ const API_CACHE = "campus-care-api-v1";
 // Static assets to cache aggressively (cache-first)
 const STATIC_ASSETS = [
   "/",
+  "/offline.html",
   "/manifest.json",
   "/icon-72.svg",
   "/icon-96.svg",
@@ -167,11 +168,26 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Default: network-first, fallback to cache
+  // Default: network-first, fallback to cache or offline page
   event.respondWith(
-    fetch(request).catch(() => {
-      return caches.match(request);
-    })
+    fetch(request)
+      .then((response) => {
+        return response;
+      })
+      .catch(() => {
+        return caches.match(request).then((cached) => {
+          if (cached) {
+            return cached;
+          }
+          if (request.mode === "navigate") {
+            return caches.match("/offline.html");
+          }
+          return new Response("Network error happened", {
+            status: 404,
+            headers: { "Content-Type": "text/plain" },
+          });
+        });
+      })
   );
 });
 

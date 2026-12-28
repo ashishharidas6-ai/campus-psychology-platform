@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Link } from "react-router-dom";
-import { Send, User, AlertTriangle } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { Send, User, AlertTriangle, Users, CalendarPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,9 @@ import {
   listConversations,
   markRead,
   sendMessage,
+  listRoster,
+  listOpenSlots,
+  requestBooking,
   type ConversationView,
 } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
@@ -23,12 +26,13 @@ import {
   type RealtimeConnectionStatus,
 } from "@/lib/supabaseApi";
 import { formatISTDateTime } from "@/lib/time";
-import type { MessageItem } from "@/data/sampleData";
+import type { MessageItem, RosterEntry, Slot } from "@/data/sampleData";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 export default function Messages() {
   const user = getCurrentUser();
+  const navigate = useNavigate();
   const [conversations, setConversations] = useState<ConversationView[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [msgList, setMsgList] = useState<MessageItem[]>([]);
@@ -37,6 +41,12 @@ export default function Messages() {
   const [loading, setLoading] = useState(true);
   const [realtimeStatus, setRealtimeStatus] = useState<RealtimeConnectionStatus>("connecting");
   const [partnerTypingName, setPartnerTypingName] = useState<string | null>(null);
+
+  // Available counselors & open slots for students
+  const [roster, setRoster] = useState<RosterEntry[]>([]);
+  const [openSlots, setOpenSlots] = useState<Slot[]>([]);
+  const [requestingSlotId, setRequestingSlotId] = useState<string | null>(null);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const partnerTypingTimeoutRef = useRef<number | null>(null);
   const lastTypingSentAtRef = useRef<number>(0);
@@ -51,12 +61,21 @@ export default function Messages() {
         if (prev && list.some((c) => c.id === prev)) return prev;
         return list[0]?.id ?? null;
       });
+
+      if (user.role === "student") {
+        const [rosterData, slotsData] = await Promise.all([
+          listRoster(),
+          listOpenSlots(0),
+        ]);
+        setRoster(rosterData);
+        setOpenSlots(slotsData);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load conversations");
     } finally {
       setLoading(false);
     }
-  }, [user.id]);
+  }, [user.id, user.role]);
 
   const loadMessages = useCallback(async () => {
     if (!user.id || !activeConvId) {
