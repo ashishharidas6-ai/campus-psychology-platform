@@ -3,9 +3,9 @@
  * Handles caching, offline support, and push notifications.
  */
 
-const CACHE_NAME = "campus-care-v1";
-const STATIC_CACHE = "campus-care-static-v1";
-const API_CACHE = "campus-care-api-v1";
+const CACHE_NAME = "campus-care-v2";
+const STATIC_CACHE = "campus-care-static-v2";
+const API_CACHE = "campus-care-api-v2";
 
 // Static assets to cache aggressively (cache-first)
 const STATIC_ASSETS = [
@@ -53,13 +53,23 @@ function isCacheableAPI(url) {
   return CACHEABLE_API_ROUTES.some((route) => url.pathname.startsWith(route));
 }
 
+function isViteDevRequest(url) {
+  return (
+    url.pathname.startsWith("/src/") ||
+    url.pathname.startsWith("/node_modules/") ||
+    url.pathname.startsWith("/@vite/") ||
+    url.pathname.startsWith("/@react-refresh") ||
+    url.pathname.startsWith("/@fs/") ||
+    url.pathname.startsWith("/@id/") ||
+    url.searchParams.has("t")
+  );
+}
+
 function isStaticAsset(url) {
   return (
     url.origin === self.location.origin &&
-    (url.pathname.startsWith("/_next/") ||
-      url.pathname.startsWith("/src/") ||
-      url.pathname.endsWith(".js") ||
-      url.pathname.endsWith(".css") ||
+    !isViteDevRequest(url) &&
+    (url.pathname.startsWith("/assets/") ||
       url.pathname.endsWith(".svg") ||
       url.pathname.endsWith(".png") ||
       url.pathname.endsWith(".ico") ||
@@ -103,6 +113,11 @@ self.addEventListener("fetch", (event) => {
 
   // Skip chrome-extension and other non-http schemes
   if (!url.protocol.startsWith("http")) {
+    return;
+  }
+
+  // Never intercept Vite dev server modules or pre-bundled dependencies
+  if (url.origin === self.location.origin && isViteDevRequest(url)) {
     return;
   }
 
