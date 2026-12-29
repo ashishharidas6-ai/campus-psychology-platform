@@ -12,16 +12,16 @@ const STATIC_ASSETS = [
   "/",
   "/offline.html",
   "/manifest.json",
-  "/icon-72.svg",
-  "/icon-96.svg",
-  "/icon-128.svg",
-  "/icon-144.svg",
-  "/icon-152.svg",
-  "/icon-192.svg",
-  "/icon-384.svg",
-  "/icon-512.svg",
-  "/icon-192-maskable.svg",
-  "/icon-512-maskable.svg",
+  "/icon-72.png",
+    "/icon-96.png",
+    "/icon-128.png",
+    "/icon-144.png",
+    "/icon-152.png",
+    "/icon-192.png",
+    "/icon-384.png",
+    "/icon-512.png",
+    "/icon-192-maskable.png",
+    "/icon-512-maskable.png",
   "/favicon.ico",
   "/placeholder.svg",
   "/robots.txt",
@@ -193,7 +193,7 @@ self.addEventListener("fetch", (event) => {
 
 // Push event: show notification when push received
 self.addEventListener("push", (event) => {
-  let data = { title: "Campus Care", body: "You have a new notification.", icon: "/icon-192.svg", tag: "default" };
+  let data = { title: "Campus Care", body: "You have a new notification.", icon: "/icon-192.png", tag: "default" };
 
   if (event.data) {
     try {
@@ -205,8 +205,8 @@ self.addEventListener("push", (event) => {
 
   const options = {
     body: data.body,
-    icon: data.icon || "/icon-192.svg",
-    badge: "/icon-72.svg",
+    icon: data.icon || "/icon-192.png",
+    badge: "/icon-72.png",
     tag: data.tag || "default",
     data: data.data || {},
     actions: data.actions || [],
