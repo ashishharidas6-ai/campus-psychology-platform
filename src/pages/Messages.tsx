@@ -353,10 +353,10 @@ export default function Messages() {
   return (
     <div className="space-y-4 max-w-5xl mx-auto">
       <div>
-        <h1 className="text-2xl md:text-3xl font-heading font-bold text-[#1B2F3A]">
+        <h1 className="text-2xl md:text-3xl font-heading font-bold text-foreground">
           Messaging
         </h1>
-        <p className="text-slate-600 text-sm mt-1">
+        <p className="text-muted-foreground text-sm mt-1">
           Direct communication for approved and completed appointments.
         </p>
       </div>
@@ -381,9 +381,9 @@ export default function Messages() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading conversations...</p>
+        <p className="text-sm text-muted-foreground">Loading conversations...</p>
       ) : conversations.length === 0 ? (
-        <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+        <Card className="rounded-2xl border-border shadow-sm">
           <CardContent className="py-10">
             <EmptyState
               title="No active conversations"
@@ -395,9 +395,9 @@ export default function Messages() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 h-[calc(100vh-18rem)] min-h-[420px]">
           {/* Participant List */}
           <Card className="rounded-2xl border-[#D4E4E1] shadow-sm overflow-hidden flex flex-col">
-            <CardHeader className="py-3.5 px-4 border-b border-[#D4E4E1] bg-[#EEF5F4]/40">
+            <CardHeader className="py-3.5 px-4 border-b border-border bg-muted/40">
               <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-heading text-[#1B2F3A]">
+                <CardTitle className="text-sm font-heading text-foreground">
                   Conversations ({conversations.length})
                 </CardTitle>
                 {isCounselor && (
@@ -420,7 +420,7 @@ export default function Messages() {
                 }}
               />
             ) : null}
-            <div className="flex-1 overflow-y-auto divide-y divide-[#D4E4E1]">
+            <div className="flex-1 overflow-y-auto divide-y divide-border">
               {filteredConversations.map((conv) => {
                 const name = user.role === "student" ? conv.counselorName : conv.studentName;
                 const isSelected = conv.id === activeConvId;
@@ -432,21 +432,21 @@ export default function Messages() {
                     onClick={() => setActiveConvId(conv.id)}
                     className={cn(
                       "w-full text-left px-4 py-3.5 flex items-center justify-between gap-2 transition-colors",
-                      isSelected ? "bg-teal-50 border-l-4 border-l-teal-700" : "hover:bg-slate-50"
+                      isSelected ? "bg-primary/10 border-l-4 border-l-primary" : "hover:bg-muted/30"
                     )}
                   >
                     <div className="min-w-0 flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shadow-sm flex-shrink-0">
+                      <div className="w-8 h-8 rounded-full bg-background border border-border flex items-center justify-center text-primary shadow-sm flex-shrink-0">
                         <User className="w-4 h-4" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-[#1B2F3A] truncate">{name}</p>
+                        <p className="text-sm font-semibold text-foreground truncate">{name}</p>
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <PresenceIndicator
                             status={isPartnerOnline ? "online" : "offline"}
                             showLabel={false}
                           />
-                          <span className="text-[10px] text-slate-500">
+                          <span className="text-[10px] text-muted-foreground">
                             {conv.canSend ? "Active" : "Disabled"}
                           </span>
                         </div>
@@ -454,7 +454,7 @@ export default function Messages() {
                     </div>
                     <div className="flex items-center gap-2">
                       {conv.unreadCount > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-teal-700 text-white text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold">
                           {conv.unreadCount}
                         </span>
                       )}
@@ -464,24 +464,24 @@ export default function Messages() {
               })}
               {filteredConversations.length === 0 && conversations.length > 0 && (
                 <div className="px-4 py-8 text-center">
-                  <p className="text-xs text-slate-400">No conversations match your filter.</p>
+                  <p className="text-xs text-muted-foreground">No conversations match your filter.</p>
                 </div>
               )}
             </div>
           </Card>
 
           {/* Active Chat */}
-          <Card className="rounded-2xl border-[#D4E4E1] shadow-sm md:col-span-2 flex flex-col overflow-hidden">
+          <Card className="rounded-2xl border-border shadow-sm md:col-span-2 flex flex-col overflow-hidden">
             {activeConv ? (
               <>
-                <CardHeader className="border-b border-[#D4E4E1] py-3.5 bg-[#EEF5F4]/40">
+                <CardHeader className="border-b border-border py-3.5 bg-muted/40">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shadow-sm">
+                      <div className="w-9 h-9 rounded-full bg-background border border-border flex items-center justify-center text-primary shadow-sm">
                         <User className="w-4 h-4" />
                       </div>
                       <div>
-                        <CardTitle className="text-base font-heading text-[#1B2F3A]">
+                        <CardTitle className="text-base font-heading text-foreground">
                           {partnerName}
                         </CardTitle>
                         <div className="flex items-center gap-1.5">
@@ -489,7 +489,7 @@ export default function Messages() {
                             status={partnerPresence?.status === "online" ? "online" : partnerPresence?.status === "away" ? "away" : "offline"}
                             showLabel
                           />
-                          <span className="text-xs text-slate-600">
+                          <span className="text-xs text-muted-foreground">
                             {activeConv.canSend ? "Consultation thread" : activeConv.blockReason}
                           </span>
                         </div>
@@ -536,7 +536,7 @@ export default function Messages() {
                     }}
                   >
                     {msgList.length === 0 ? (
-                      <p className="text-xs text-slate-500 text-center py-8">
+                      <p className="text-xs text-muted-foreground text-center py-8">
                         No messages yet. Start the conversation below.
                       </p>
                     ) : (
@@ -564,7 +564,7 @@ export default function Messages() {
                 </div>
 
                 {partnerTypingName && (
-                  <div className="px-4 py-1.5 bg-[#EEF5F4]/60 border-t border-[#D4E4E1]/70 flex items-center gap-2 text-xs text-teal-800">
+                  <div className="px-4 py-1.5 bg-muted/60 border-t border-border/70 flex items-center gap-2 text-xs text-primary">
                     <span className="flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-bounce [animation-delay:-0.2s]" />
                       <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-bounce [animation-delay:-0.1s]" />
@@ -574,7 +574,7 @@ export default function Messages() {
                   </div>
                 )}
 
-                <div className="p-4 border-t border-[#D4E4E1] bg-white">
+                <div className="p-4 border-t border-border bg-background">
                   {!activeConv.canSend ? (
                     <p className="text-xs text-rose-700 text-center py-2 font-medium">
                       {activeConv.blockReason}
@@ -585,7 +585,7 @@ export default function Messages() {
                         value={input}
                         onChange={(e) => handleInputChange(e.target.value)}
                         placeholder="Type your message…"
-                        className="bg-[#EEF5F4]/50 border-[#D4E4E1] rounded-xl flex-1"
+                        className="bg-muted/50 border-border rounded-xl flex-1"
                         disabled={!syncState.isOnline}
                       />
                       <Button

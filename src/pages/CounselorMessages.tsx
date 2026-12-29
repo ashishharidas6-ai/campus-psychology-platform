@@ -73,14 +73,14 @@ export default function CounselorMessages() {
     return (
       <div className="max-w-5xl mx-auto py-8">
         <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-heading font-bold text-[#1B2F3A]">Counselor Message Dashboard</h1>
+          <h1 className="text-2xl font-heading font-bold text-foreground">Counselor Message Dashboard</h1>
           <Button variant="outline" size="sm" disabled onClick={loadConversations}>
             <RefreshCw className="w-4 h-4" />
           </Button>
         </div>
-        <p className="text-slate-600 text-sm mt-1">Manage all your student conversations.</p>
+        <p className="text-muted-foreground text-sm mt-1">Manage all your student conversations.</p>
         <div className="h-64 flex items-center justify-center">
-          <div className="flex flex-col items-center gap-2 text-slate-400">
+          <div className="flex flex-col items-center gap-2 text-muted-foreground">
             <Clock className="w-6 h-6 animate-spin" />
             <span>Loading conversations…</span>
           </div>
@@ -93,8 +93,8 @@ export default function CounselorMessages() {
     <div className="max-w-5xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-heading font-bold text-[#1B2F3A]">Counselor Message Dashboard</h1>
-          <p className="text-slate-600 text-sm mt-1">
+          <h1 className="text-2xl font-heading font-bold text-foreground">Counselor Message Dashboard</h1>
+          <p className="text-muted-foreground text-sm mt-1">
             Overview of all your student conversations. Click any conversation to open it.
           </p>
         </div>
@@ -113,41 +113,41 @@ export default function CounselorMessages() {
 
       {/* Quick stats */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+        <Card className="rounded-2xl border-border shadow-sm">
           <CardContent className="p-6">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-teal-100 flex items-center justify-center text-teal-700">
+              <div className="w-10 h-10 rounded-xl bg-teal-100/30 flex items-center justify-center text-teal-700 dark:text-teal-400">
                 <User className="w-5 h-5" />
               </div>
               <div>
-                <p className="text-xs text-slate-500 font-medium">Total Conversations</p>
-                <p className="text-xl font-bold text-[#1B2F3A]">{conversations.length}</p>
+                <p className="text-xs text-muted-foreground font-medium">Total Conversations</p>
+                <p className="text-xl font-bold text-foreground">{conversations.length}</p>
               </div>
             </div>
           </CardContent>
         </Card>
-        <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+        <Card className="rounded-2xl border-border shadow-sm">
           <CardContent className="p-6">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center text-rose-700">
+              <div className="w-10 h-10 rounded-xl bg-rose-100/30 flex items-center justify-center text-rose-700 dark:text-rose-400">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <p className="text-xs text-slate-500 font-medium">Unread Messages</p>
-                <p className="text-xl font-bold text-[#1B2F3A]">{unreadTotal}</p>
+                <p className="text-xs text-muted-foreground font-medium">Unread Messages</p>
+                <p className="text-xl font-bold text-foreground">{unreadTotal}</p>
               </div>
             </div>
           </CardContent>
         </Card>
-        <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+        <Card className="rounded-2xl border-border shadow-sm">
           <CardContent className="p-6">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-700">
+              <div className="w-10 h-10 rounded-xl bg-emerald-100/30 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
                 <Clock className="w-5 h-5" />
               </div>
               <div>
-                <p className="text-xs text-slate-500 font-medium">Online Students</p>
-                <p className="text-xl font-bold text-[#1B2F3A]">{onlineCount}</p>
+                <p className="text-xs text-muted-foreground font-medium">Online Students</p>
+                <p className="text-xl font-bold text-foreground">{onlineCount}</p>
               </div>
             </div>
           </CardContent>
@@ -155,11 +155,11 @@ export default function CounselorMessages() {
       </div>
 
       {/* Search & Filter */}
-      <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+      <Card className="rounded-2xl border-border shadow-sm">
         <CardContent className="p-5">
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <Search className="w-4 h-4 text-slate-400" />
+              <Search className="w-4 h-4 text-muted-foreground" />
               <Input
                 placeholder="Search students by name…"
                 value={filter.search}
@@ -174,7 +174,7 @@ export default function CounselorMessages() {
                 onClick={() => setFilter({ ...filter, unreadOnly: !filter.unreadOnly })}
                 className={cn(
                   "text-xs px-3 py-1.5",
-                  filter.unreadOnly ? "bg-teal-100 text-teal-700 border-teal-200" : ""
+                  filter.unreadOnly ? "bg-teal-100/30 text-teal-700 dark:text-teal-400 border-teal-200" : ""
                 )}
               >
                 <CheckCircle2 className="w-3 h-3 mr-1.5" />
@@ -186,13 +186,13 @@ export default function CounselorMessages() {
                 onClick={() => setFilter({ ...filter, onlineOnly: !filter.onlineOnly })}
                 className={cn(
                   "text-xs px-3 py-1.5",
-                  filter.onlineOnly ? "bg-emerald-100 text-emerald-700 border-emerald-200" : ""
+                  filter.onlineOnly ? "bg-emerald-100/30 text-emerald-700 dark:text-emerald-400 border-emerald-200" : ""
                 )}
               >
                 <PresenceIndicator status="online" showLabel={false} className="mr-1.5" />
                 Online only
               </Button>
-              <span className="text-xs text-slate-400 ml-auto">
+              <span className="text-xs text-muted-foreground ml-auto">
                 {filteredConversations.length} of {conversations.length}
               </span>
             </div>
@@ -201,13 +201,13 @@ export default function CounselorMessages() {
       </Card>
 
       {/* Conversation List */}
-      <Card className="rounded-2xl border-[#D4E4E1] shadow-sm overflow-hidden">
-        <CardHeader className="py-3.5 px-4 border-b border-[#D4E4E1] bg-[#EEF5F4]/40">
-          <CardTitle className="text-sm font-heading text-[#1B2F3A]">
+      <Card className="rounded-2xl border-border shadow-sm overflow-hidden">
+        <CardHeader className="py-3.5 px-4 border-b border-border bg-muted/40">
+          <CardTitle className="text-sm font-heading text-foreground">
             Conversations
           </CardTitle>
         </CardHeader>
-        <div className="divide-y divide-[#D4E4E1]">
+        <div className="divide-y divide-border">
           {filteredConversations.length === 0 ? (
             <CardContent className="py-10">
               <EmptyState
@@ -228,16 +228,16 @@ export default function CounselorMessages() {
                   key={conv.id}
                   onClick={() => navigate(`/counselor/messages?conversation=${conv.id}`)}
                   className={cn(
-                    "w-full text-left px-4 py-4 flex items-center justify-between gap-3 transition-colors hover:bg-slate-50",
-                    isUnread ? "bg-teal-50/50 border-l-2 border-l-teal-700" : ""
+                    "w-full text-left px-4 py-4 flex items-center justify-between gap-3 transition-colors hover:bg-muted/30",
+                    isUnread ? "bg-teal-50/30 border-l-2 border-l-teal-700 dark:bg-teal-900/20" : ""
                   )}
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shadow-sm">
+                    <div className="w-10 h-10 rounded-full bg-background border border-border flex items-center justify-center text-primary shadow-sm">
                       <User className="w-5 h-5" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-[#1B2F3A] truncate">
+                      <p className="text-sm font-semibold text-foreground truncate">
                         {conv.studentName}
                       </p>
                       <div className="flex items-center gap-1.5 mt-0.5">
@@ -245,7 +245,7 @@ export default function CounselorMessages() {
                           status={(status as any) || "offline"}
                           showLabel={false}
                         />
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-[11px] text-muted-foreground">
                           {conv.canSend ? "Active thread" : "Messaging disabled"}
                         </span>
                       </div>
@@ -253,19 +253,19 @@ export default function CounselorMessages() {
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="text-right hidden sm:block">
-                      <p className="text-[11px] text-slate-500 truncate max-w-[200px]">
+                      <p className="text-[11px] text-muted-foreground truncate max-w-[200px]">
                         Last message
                       </p>
-                      <p className="text-xs font-medium text-[#1B2F3A]">
+                      <p className="text-xs font-medium text-foreground">
                         {formatISTDateTime(conv.updatedAt)}
                       </p>
                     </div>
                     {isUnread && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-teal-700 text-white text-[10px] font-bold">
+                      <span className="px-2.5 py-0.5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold">
                         {conv.unreadCount}
                       </span>
                     )}
-                    <span className="text-[10px] text-slate-400">
+                    <span className="text-[10px] text-muted-foreground">
                       →
                     </span>
                   </div>
@@ -283,8 +283,8 @@ export default function CounselorMessages() {
 function Badge({ variant = "default", className, children }: { variant?: "default" | "destructive"; className?: string; children: React.ReactNode }) {
   const base = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold";
   const variants = {
-    default: "bg-slate-100 text-slate-800 border-slate-200",
-    destructive: "bg-rose-100 text-rose-800 border-rose-200",
+    default: "bg-muted text-muted-foreground border-border",
+    destructive: "bg-destructive text-destructive-foreground border-border",
   };
   return (
     <span className={cn(base, variants[variant], className)}>
