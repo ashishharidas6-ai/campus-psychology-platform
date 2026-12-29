@@ -1,11 +1,15 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Send, User, AlertTriangle, Users, CalendarPlus } from "lucide-react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import { Send, User, AlertTriangle, Users, CalendarPlus, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { MessageBubble } from "@/components/MessageBubble";
 import { EmptyState } from "@/components/EmptyState";
+import { PresenceIndicator } from "@/components/PresenceIndicator";
+import { ReadReceipts } from "@/components/ReadReceipts";
+import { OfflineSyncBanner } from "@/components/OfflineSyncBanner";
+import { ConversationSearch } from "@/components/ConversationSearch";
 import {
   getMessages,
   listConversations,
@@ -21,18 +25,30 @@ import { subscribeToStore } from "@/lib/store";
 import {
   broadcastRealtimeMessage,
   broadcastTypingStatus,
+  subscribeToRealtimeMessagesExtended,
   subscribeToRealtimeConversations,
-  subscribeToRealtimeMessages,
   type RealtimeConnectionStatus,
+  type TypingPayload,
+  markMessageRead,
+  getUnreadMessageCount,
+  broadcastReadReceipt,
+  broadcastPresence,
+  type MessageRead,
 } from "@/lib/supabaseApi";
+import { initOfflineSync, subscribeToSyncState, getOfflineSyncState } from "@/lib/offlineSync";
 import { formatISTDateTime } from "@/lib/time";
 import type { MessageItem, RosterEntry, Slot } from "@/data/sampleData";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
+const MESSAGE_PAGE_SIZE = 50;
+
 export default function Messages() {
   const user = getCurrentUser();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isCounselor = user.role === "counselor";
+
   const [conversations, setConversations] = useState<ConversationView[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [msgList, setMsgList] = useState<MessageItem[]>([]);
@@ -41,16 +57,35 @@ export default function Messages() {
   const [loading, setLoading] = useState(true);
   const [realtimeStatus, setRealtimeStatus] = useState<RealtimeConnectionStatus>("connecting");
   const [partnerTypingName, setPartnerTypingName] = useState<string | null>(null);
+  const [messageReads, setMessageReads] = useState<Record<string, string[]>>({}); // messageId -> userIds who read
+  const [partnerPresence, setPartnerPresence] = useState<{ userId: string; status: string } | null>(null);
+  const [offset, setOffset] = useState(0); // pagination offset for loading more history
 
   // Available counselors & open slots for students
   const [roster, setRoster] = useState<RosterEntry[]>([]);
   const [openSlots, setOpenSlots] = useState<Slot[]>([]);
   const [requestingSlotId, setRequestingSlotId] = useState<string | null>(null);
 
+  // Offline sync state
+  const [syncState, setSyncState] = useState(getOfflineSyncState());
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const partnerTypingTimeoutRef = useRef<number | null>(null);
   const lastTypingSentAtRef = useRef<number>(0);
   const stopTypingTimeoutRef = useRef<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const unsubscribePresenceRef = useRef<(() => void) | null>(null);
+
+  // Initialize offline sync
+  useEffect(() => {
+    const unsub = initOfflineSync();
+    const syncUnsub = subscribeToSyncState(setSyncState);
+    return () => {
+      unsub();
+      syncUnsub();
+    };
+  }, []);
 
   const loadConversations = useCallback(async () => {
     if (!user.id) return;
@@ -77,14 +112,20 @@ export default function Messages() {
     }
   }, [user.id, user.role]);
 
-  const loadMessages = useCallback(async () => {
+  const loadMessages = useCallback(async (loadMore = false) => {
     if (!user.id || !activeConvId) {
       setMsgList([]);
       return;
     }
     try {
       const msgs = await getMessages(user.id, activeConvId);
-      setMsgList(msgs);
+      // Apply pagination: load more prepends older messages
+      if (loadMore) {
+        setMsgList((prev) => [...msgs.slice(0, offset), ...prev]);
+      } else {
+        setMsgList(msgs.slice(0, MESSAGE_PAGE_SIZE));
+        setOffset(MESSAGE_PAGE_SIZE);
+      }
       await markRead(user.id, activeConvId);
       // Refresh unread counts locally
       setConversations((prev) =>
@@ -93,7 +134,7 @@ export default function Messages() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load messages");
     }
-  }, [user.id, activeConvId]);
+  }, [user.id, activeConvId, offset]);
 
   useEffect(() => {
     loadConversations();
@@ -115,10 +156,13 @@ export default function Messages() {
     loadMessages();
   }, [loadMessages]);
 
+  // Subscribe to realtime messages for active conversation
   useEffect(() => {
     if (!activeConvId || !user.id) return;
     setPartnerTypingName(null);
-    const unsub = subscribeToRealtimeMessages(
+    setPartnerPresence(null);
+
+    const unsub = subscribeToRealtimeMessagesExtended(
       activeConvId,
       (incoming) => {
         setMsgList((prev) => {
@@ -127,10 +171,31 @@ export default function Messages() {
         });
         if (incoming.senderId !== user.id) {
           setPartnerTypingName(null);
-          void markRead(user.id, activeConvId);
+          void markRead(user.id, activeConvId!);
+          // Mark this specific message as read
+          void markMessageRead(incoming.id, user.id);
+          setMessageReads((prev) => ({
+            ...prev,
+            [incoming.id]: [...(prev[incoming.id] ?? []), user.id],
+          }));
         }
       },
-      setRealtimeStatus,
+      (receipt) => {
+        // Handle read receipt broadcast
+        setMessageReads((prev) => {
+          const existing = prev[receipt.messageId] ?? [];
+          if (!existing.includes(receipt.userId)) {
+            return { ...prev, [receipt.messageId]: [...existing, receipt.userId] };
+          }
+          return prev;
+        });
+      },
+      (presence) => {
+        // Handle presence broadcast
+        if (presence.userId !== user.id) {
+          setPartnerPresence({ userId: presence.userId, status: presence.status });
+        }
+      },
       (typing) => {
         if (typing.userId === user.id) return;
         if (partnerTypingTimeoutRef.current) {
@@ -144,15 +209,40 @@ export default function Messages() {
         } else {
           setPartnerTypingName(null);
         }
-      }
+      },
+      setRealtimeStatus
     );
+
+    // Broadcast our presence when entering conversation
+    void broadcastPresence(activeConvId, user.id, user.name, "online").catch(() => {});
+
     return () => {
       if (partnerTypingTimeoutRef.current) {
         window.clearTimeout(partnerTypingTimeoutRef.current);
       }
+      // Broadcast away/offline when leaving
+      void broadcastPresence(activeConvId, user.id, user.name, "away").catch(() => {});
       unsub();
     };
   }, [activeConvId, user.id]);
+
+  // Mark messages as read when conversation becomes active
+  useEffect(() => {
+    if (!activeConvId || !user.id) return;
+    const markAllRead = async () => {
+      await markRead(user.id, activeConvId);
+      // Mark all unread messages from partner as read
+      const unread = msgList.filter((m) => m.senderId !== user.id);
+      for (const m of unread) {
+        await markMessageRead(m.id, user.id);
+        setMessageReads((prev) => ({
+          ...prev,
+          [m.id]: [...(prev[m.id] ?? []), user.id],
+        }));
+      }
+    };
+    markAllRead();
+  }, [activeConvId, user.id, msgList]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -164,6 +254,22 @@ export default function Messages() {
       ? activeConv.counselorName
       : activeConv.studentName
     : "";
+
+  // Determine partner's userId for presence
+  const partnerUserId = activeConv
+    ? user.role === "student"
+      ? activeConv.counselorId
+      : activeConv.studentId
+    : "";
+
+  // Check if a message is read by the partner
+  const isMessageRead = (message: MessageItem): boolean => {
+    if (message.senderId === user.id) {
+      const readers = messageReads[message.id] ?? [];
+      return readers.length > 0;
+    }
+    return true; // Received messages are considered "read" by the receiver
+  };
 
   const handleInputChange = (value: string) => {
     setInput(value);
@@ -205,6 +311,12 @@ export default function Messages() {
       const newMsg = await sendMessage(user.id, activeConv.id, text);
       setMsgList((prev) => (prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]));
       void broadcastRealtimeMessage(activeConv.id, newMsg).catch(() => {});
+      // Mark our own message as read by us
+      await markMessageRead(newMsg.id, user.id);
+      setMessageReads((prev) => ({
+        ...prev,
+        [newMsg.id]: [user.id],
+      }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to send message");
       setInput(text);
@@ -212,6 +324,31 @@ export default function Messages() {
       setSending(false);
     }
   };
+
+  const handleLoadMore = async () => {
+    if (!activeConvId || !user.id) return;
+    setOffset((prev) => prev + MESSAGE_PAGE_SIZE);
+    await loadMessages(true);
+  };
+
+  const hasMoreHistory = msgList.length > 0 && offset < msgList.length + MESSAGE_PAGE_SIZE;
+
+  // Filter conversations for search
+  const [searchFilter, setSearchFilter] = useState<{
+    search: string;
+    unreadOnly: boolean;
+    onlineOnly: boolean;
+  }>({ search: "", unreadOnly: false, onlineOnly: false });
+
+  const filteredConversations = useMemo(() => {
+    return conversations.filter((conv) => {
+      const name = (user.role === "student" ? conv.counselorName : conv.studentName || "").toLowerCase();
+      const matchesSearch = name.includes(searchFilter.search.toLowerCase());
+      const matchesUnread = !searchFilter.unreadOnly || conv.unreadCount > 0;
+      // For counselors, we'd need presence data; for now skip online filter
+      return matchesSearch && matchesUnread;
+    });
+  }, [conversations, searchFilter, user.role]);
 
   return (
     <div className="space-y-4 max-w-5xl mx-auto">
@@ -223,6 +360,9 @@ export default function Messages() {
           Direct communication for approved and completed appointments.
         </p>
       </div>
+
+      {/* Offline Sync Banner */}
+      <OfflineSyncBanner />
 
       {/* Persistent Emergency Notice */}
       <div className="bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900">
@@ -256,14 +396,36 @@ export default function Messages() {
           {/* Participant List */}
           <Card className="rounded-2xl border-[#D4E4E1] shadow-sm overflow-hidden flex flex-col">
             <CardHeader className="py-3.5 px-4 border-b border-[#D4E4E1] bg-[#EEF5F4]/40">
-              <CardTitle className="text-sm font-heading text-[#1B2F3A]">
-                Conversations ({conversations.length})
-              </CardTitle>
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm font-heading text-[#1B2F3A]">
+                  Conversations ({conversations.length})
+                </CardTitle>
+                {isCounselor && (
+                  <Button variant="outline" size="sm" onClick={() => setSearchFilter({ search: "", unreadOnly: false, onlineOnly: false })}>
+                    <RefreshCw className="w-3 h-3" />
+                  </Button>
+                )}
+              </div>
             </CardHeader>
+            {isCounselor ? (
+              <ConversationSearch
+                conversations={conversations.map((c) => ({
+                  id: c.id,
+                  studentName: c.studentName,
+                  counselorName: c.counselorName,
+                  unreadCount: c.unreadCount,
+                }))}
+                onFilterChange={(filtered) => {
+                  setConversations(filtered as ConversationView[]);
+                }}
+              />
+            ) : null}
             <div className="flex-1 overflow-y-auto divide-y divide-[#D4E4E1]">
-              {conversations.map((conv) => {
+              {filteredConversations.map((conv) => {
                 const name = user.role === "student" ? conv.counselorName : conv.studentName;
                 const isSelected = conv.id === activeConvId;
+                const partnerId = user.role === "student" ? conv.counselorId : conv.studentId;
+                const isPartnerOnline = partnerPresence?.userId === partnerId && partnerPresence.status === "online";
                 return (
                   <button
                     key={conv.id}
@@ -273,20 +435,38 @@ export default function Messages() {
                       isSelected ? "bg-teal-50 border-l-4 border-l-teal-700" : "hover:bg-slate-50"
                     )}
                   >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#1B2F3A] truncate">{name}</p>
-                      <p className="text-[11px] text-slate-500">
-                        {conv.canSend ? "Active thread" : "Messaging disabled"}
-                      </p>
+                    <div className="min-w-0 flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shadow-sm flex-shrink-0">
+                        <User className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-[#1B2F3A] truncate">{name}</p>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <PresenceIndicator
+                            status={isPartnerOnline ? "online" : "offline"}
+                            showLabel={false}
+                          />
+                          <span className="text-[10px] text-slate-500">
+                            {conv.canSend ? "Active" : "Disabled"}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    {conv.unreadCount > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-teal-700 text-white text-[10px] font-bold">
-                        {conv.unreadCount}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {conv.unreadCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-teal-700 text-white text-[10px] font-bold">
+                          {conv.unreadCount}
+                        </span>
+                      )}
+                    </div>
                   </button>
                 );
               })}
+              {filteredConversations.length === 0 && conversations.length > 0 && (
+                <div className="px-4 py-8 text-center">
+                  <p className="text-xs text-slate-400">No conversations match your filter.</p>
+                </div>
+              )}
             </div>
           </Card>
 
@@ -304,50 +484,84 @@ export default function Messages() {
                         <CardTitle className="text-base font-heading text-[#1B2F3A]">
                           {partnerName}
                         </CardTitle>
-                        <p className="text-xs text-slate-600">
-                          {activeConv.canSend ? "Consultation thread" : activeConv.blockReason}
-                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <PresenceIndicator
+                            status={partnerPresence?.status === "online" ? "online" : partnerPresence?.status === "away" ? "away" : "offline"}
+                            showLabel
+                          />
+                          <span className="text-xs text-slate-600">
+                            {activeConv.canSend ? "Consultation thread" : activeConv.blockReason}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border",
-                        realtimeStatus === "connected"
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-slate-100 text-slate-600 border-slate-200"
-                      )}
-                    >
+                    <div className="flex items-center gap-2">
                       <span
                         className={cn(
-                          "w-2 h-2 rounded-full",
+                          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border",
                           realtimeStatus === "connected"
-                            ? "bg-emerald-500 animate-pulse"
-                            : "bg-slate-400"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-slate-100 text-slate-600 border-slate-200"
                         )}
-                      />
-                      {realtimeStatus === "connected" ? "Live" : "Connecting"}
-                    </span>
+                      >
+                        <span
+                          className={cn(
+                            "w-2 h-2 rounded-full",
+                            realtimeStatus === "connected"
+                              ? "bg-emerald-500 animate-pulse"
+                              : "bg-slate-400"
+                          )}
+                        />
+                        {realtimeStatus === "connected" ? "Live" : "Connecting"}
+                      </span>
+                      {!syncState.isOnline && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold border border-rose-200">
+                          Offline
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </CardHeader>
 
-                <CardContent className="flex-1 overflow-y-auto p-4 md:p-6 space-y-3">
-                  {msgList.length === 0 ? (
-                    <p className="text-xs text-slate-500 text-center py-8">
-                      No messages yet. Start the conversation below.
-                    </p>
-                  ) : (
-                    msgList.map((msg) => (
-                      <MessageBubble
-                        key={msg.id}
-                        text={msg.body}
-                        timestamp={formatISTDateTime(msg.sentAt)}
-                        isSender={msg.senderId === user.id}
-                        senderName={msg.senderName}
-                      />
-                    ))
-                  )}
-                  <div ref={messagesEndRef} />
-                </CardContent>
+                <div className="flex-1 relative overflow-hidden">
+                  <div
+                    ref={messagesContainerRef}
+                    className="overflow-y-auto p-4 md:p-6 space-y-3 h-full"
+                    onScroll={(e) => {
+                      // Load more when scrolled to top
+                      const target = e.target as HTMLElement;
+                      if (target.scrollTop === 0 && hasMoreHistory) {
+                        void handleLoadMore();
+                      }
+                    }}
+                  >
+                    {msgList.length === 0 ? (
+                      <p className="text-xs text-slate-500 text-center py-8">
+                        No messages yet. Start the conversation below.
+                      </p>
+                    ) : (
+                      msgList.map((msg) => (
+                        <MessageBubble
+                          key={msg.id}
+                          text={msg.body}
+                          timestamp={formatISTDateTime(msg.sentAt)}
+                          isSender={msg.senderId === user.id}
+                          senderName={msg.senderId !== user.id ? msg.senderName : undefined}
+                          read={isMessageRead(msg)}
+                          status={msg.senderId === user.id && !isMessageRead(msg) ? "sent" : "read"}
+                        />
+                      ))
+                    )}
+                    <div ref={messagesEndRef} />
+                    {hasMoreHistory && (
+                      <div className="text-center py-2">
+                        <Button variant="outline" size="sm" onClick={handleLoadMore} disabled={sending}>
+                          Load more messages
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
 
                 {partnerTypingName && (
                   <div className="px-4 py-1.5 bg-[#EEF5F4]/60 border-t border-[#D4E4E1]/70 flex items-center gap-2 text-xs text-teal-800">
@@ -370,17 +584,23 @@ export default function Messages() {
                       <Input
                         value={input}
                         onChange={(e) => handleInputChange(e.target.value)}
-                        placeholder="Type your message (sample data only)..."
+                        placeholder="Type your message…"
                         className="bg-[#EEF5F4]/50 border-[#D4E4E1] rounded-xl flex-1"
+                        disabled={!syncState.isOnline}
                       />
                       <Button
                         type="submit"
-                        disabled={sending || !input.trim()}
+                        disabled={sending || !input.trim() || !activeConv.canSend}
                         className="bg-teal-700 hover:bg-teal-800 text-white rounded-xl px-5"
                       >
                         <Send className="w-4 h-4" />
                       </Button>
                     </form>
+                  )}
+                  {!syncState.isOnline && (
+                    <p className="text-xs text-rose-600 text-center mt-1">
+                      You are offline. Message will be sent when you reconnect.
+                    </p>
                   )}
                 </div>
               </>

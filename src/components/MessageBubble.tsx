@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { Check, CheckCheck } from "lucide-react";
+import { Check, CheckCheck, Clock } from "lucide-react";
 
 interface MessageBubbleProps {
   text: string;
@@ -7,6 +7,7 @@ interface MessageBubbleProps {
   isSender: boolean;
   senderName?: string;
   read?: boolean;
+  status?: "sending" | "sent" | "delivered" | "read";
 }
 
 export function MessageBubble({
@@ -15,7 +16,10 @@ export function MessageBubble({
   isSender,
   senderName,
   read = true,
+  status = "sent",
 }: MessageBubbleProps) {
+  const isPending = status === "sending";
+
   return (
     <div
       className={cn(
@@ -46,8 +50,19 @@ export function MessageBubble({
       >
         <span>{timestamp}</span>
         {isSender && (
-          <span className={cn(read ? "text-teal-600" : "text-slate-400")}>
-            {read ? <CheckCheck className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+          <span
+            className={cn(
+              "flex items-center gap-1",
+              isPending ? "animate-pulse" : ""
+            )}
+          >
+            {isPending ? (
+              <Clock className="w-3.5 h-3.5 text-amber-500" />
+            ) : read ? (
+              <CheckCheck className="w-3.5 h-3.5 text-emerald-600" />
+            ) : (
+              <Check className="w-3.5 h-3.5 text-slate-400" />
+            )}
           </span>
         )}
       </div>
