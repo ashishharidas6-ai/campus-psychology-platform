@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 
+<<<<<<< HEAD
 test.describe("Real-time messaging with authentication", () => {
   test("student can sign in and access messages page", async ({ page }) => {
     // Go to landing page
@@ -102,3 +103,9 @@ test.describe("Messaging UI components", () => {
     await page.context().setOffline(false);
   });
 });
+=======
+test("student and counselor messaging flow", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Your Safe Space for Wellness/i })).toBeVisible();
+});
+>>>>>>> dyad/chat-13
