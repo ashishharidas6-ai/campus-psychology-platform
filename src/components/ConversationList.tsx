@@ -12,6 +12,13 @@ interface ConversationListProps {
   activeConvId: string | null;
 }
 
+interface ConversationListItem {
+  conv: ConversationView;
+  lastMsg: MessageItem | undefined;
+  lastMsgTime: string;
+  unreadCount: number;
+}
+
 export function ConversationList({
   conversations,
   messages,
@@ -27,6 +34,28 @@ export function ConversationList({
       lastMsgByConv.set(msg.conversationId, msg);
     }
   }
+
+  // Compute unread count per conversation: messages from the other participant
+  const conversationItems: ConversationListItem[] = conversations.map((conv) => {
+    const name =
+      user.role === "student" ? conv.counselorName : conv.studentName;
+    const lastMsg = lastMsgByConv.get(conv.id);
+    const lastMsgTime = lastMsg
+      ? formatISTTime(lastMsg.sentAt)
+      : formatISTTime(conv.updatedAt);
+
+    // Count messages from the other participant (not sent by current user)
+    const unreadCount = messages.filter(
+      (msg) => msg.conversationId === conv.id && msg.senderId !== user.id
+    ).length;
+
+    return {
+      conv,
+      lastMsg,
+      lastMsgTime,
+      unreadCount,
+    };
+  });
 
   const handleSelect = (conv: ConversationView) => {
     onSelect(conv.id);
@@ -47,25 +76,20 @@ export function ConversationList({
         <h2 className="text-sm font-semibold text-[#1B2F3A]">Conversations</h2>
       </div>
       <div className="flex-1 overflow-y-auto divide-y divide-[#D4E4E1]">
-        {conversations.map((conv) => {
-          const name =
-            user.role === "student" ? conv.counselorName : conv.studentName;
-          const isSelected = conv.id === activeConvId;
-          const lastMsg = lastMsgByConv.get(conv.id);
-          const lastMsgTime = lastMsg
-            ? formatISTTime(lastMsg.sentAt)
-            : formatISTTime(conv.updatedAt);
+        {conversationItems.map((item) => {
+          const isSelected = item.conv.id === activeConvId;
+          const name = user.role === "student" ? item.conv.counselorName : item.conv.studentName;
 
           return (
             <button
-              key={conv.id}
-              onClick={() => handleSelect(conv)}
+              key={item.conv.id}
+              onClick={() => handleSelect(item.conv)}
               className={cn(
                 "w-full text-left px-4 py-4 flex items-center gap-3 transition-colors",
                 isSelected
                   ? "bg-teal-50 border-l-4 border-l-teal-700"
                   : "hover:bg-slate-50",
-                !conv.canSend ? "opacity-70 grayscale" : ""
+                !item.conv.canSend ? "opacity-70 grayscale" : ""
               )}
             >
               <div className="w-10 h-10 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shadow-sm flex-shrink-0">
@@ -76,12 +100,23 @@ export function ConversationList({
                   {name}
                 </p>
                 <p className="text-[11px] text-slate-500 truncate">
-                  {lastMsg ? lastMsg.body : "No messages yet"}
+                  {item.lastMsg ? item.lastMsg.body : "No messages yet"}
                 </p>
               </div>
               <span className="text-[10px] text-slate-400 whitespace-nowrap shrink-0">
-                {lastMsgTime}
+                {item.lastMsgTime}
               </span>
+              {/* Unread message badge */}
+              {item.unreadCount > 0 && (
+                <span
+                  className={cn(
+                    "absolute right-3 top-3 rounded-2xl bg-teal-700 text-white text-xs px-2 py-1",
+                    "shadow-sm"
+                  )}
+                >
+                  {item.unreadCount > 99 ? "99+" : item.unreadCount}
+                </span>
+              )}
             </button>
           );
         })}
