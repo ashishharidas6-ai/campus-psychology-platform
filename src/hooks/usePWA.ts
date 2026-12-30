@@ -3,12 +3,15 @@ import { supabase } from "@/integrations/supabase/client";
 import { subscribeToPush, unsubscribeFromPush } from "@/lib/push";
 import { toast } from "sonner";
 
+export type PlatformType = "ios" | "android" | "desktop" | null;
+
 export interface PWAState {
   isOnline: boolean;
   isInstallable: boolean;
   isInstalled: boolean;
   isIOS: boolean;
   isAndroid: boolean;
+  platform: PlatformType;
   deferredPrompt: any | null;
   pushSubscription: PushSubscription | null;
   pushPermission: NotificationPermission;
@@ -18,24 +21,37 @@ export interface PWAState {
 }
 
 const isIOS = () => {
-  return /iPad|iPhone|iPod/.test(navigator.platform) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  return (
+    /iPad|iPhone|iPod/.test(navigator.platform) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
+    (typeof window !== "undefined" &&
+      /iPad|iPhone|iPod/.test(navigator.userAgent))
+  );
 };
 
 const isAndroid = () => {
-  return /Android/.test(navigator.platform) || /Android/.test(navigator.userAgent);
+  return (
+    /Android/.test(navigator.platform) || /Android/.test(navigator.userAgent)
+  );
 };
 
 const isStandalone = () => {
-  return window.matchMedia("(display-mode: standalone)").matches || (window.navigator as any).standalone === true;
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (window.navigator as any).standalone === true
+  );
 };
 
 export function registerPWA() {
   if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).then((registration) => {
-      console.log("[PWA] Service Worker registered:", registration.scope);
-    }).catch((error) => {
-      console.error("[PWA] Service Worker registration failed:", error);
-    });
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/" })
+      .then((registration) => {
+        console.log("[PWA] Service Worker registered:", registration.scope);
+      })
+      .catch((error) => {
+        console.error("[PWA] Service Worker registration failed:", error);
+      });
   }
 }
 
@@ -47,15 +63,18 @@ export function usePWA(): PWAState {
   const [pushSubscription, setPushSubscription] = useState<PushSubscription | null>(null);
   const [pushPermission, setPushPermission] = useState<NotificationPermission>("default");
 
-  const platform = isIOS();
-  const android = isAndroid();
+  const platform: PlatformType = useCallback(() => {
+    if (isIOS()) return "ios";
+    if (isAndroid()) return "android";
+    return "desktop";
+  }, [])();
 
   // Check if app is already installed (running as standalone PWA)
   useEffect(() => {
     setIsInstalled(isStandalone());
   }, []);
 
-  // Listen for beforeinstallprompt event (Android Chrome)
+  // Listen for beforeinstallprompt event (Android Chrome/Edge)
   useEffect(() => {
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -83,35 +102,38 @@ export function usePWA(): PWAState {
 
   // Check push notification permission and subscription on mount
   useEffect(() => {
-    if ("Notification" in window) {
+    if (typeof window !== "undefined" && "Notification" in window) {
       setPushPermission(Notification.permission);
     }
 
-    if ("serviceWorker" in navigator && "PushManager" in window) {
-      navigator.serviceWorker.ready.then((registration) => {
-        return registration.pushManager.getSubscription();
-      }).then((subscription) => {
-        setPushSubscription(subscription);
-      }).catch(() => {
-        // Push not supported or error
-      });
+    if (typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window) {
+      navigator.serviceWorker.ready
+        .then((registration) => registration.pushManager.getSubscription())
+        .then((subscription) => {
+          setPushSubscription(subscription);
+        })
+        .catch(() => {
+          // Push not supported or error
+        });
     }
   }, []);
 
-  // Install the PWA (Android)
+  // Install the PWA - handles both Android (beforeinstallprompt) and iOS (manual instructions)
   const installPWA = useCallback(async () => {
     if (deferredPrompt) {
+      // Android: use the beforeinstallprompt event
       deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
       if (outcome === "accepted") {
         setIsInstallable(false);
         setDeferredPrompt(null);
+        setIsInstalled(true);
         toast.success("App installed successfully!");
       } else {
         toast.info("Installation dismissed.");
       }
-    } else if (platform) {
-      // iOS: show instructions
+    } else if (platform === "ios") {
+      // iOS: show instructions to use Share → Add to Home Screen
       toast.info("Tap Share → Add to Home Screen to install the app.");
     } else {
       toast.info("Installation not available on this browser.");
@@ -120,7 +142,7 @@ export function usePWA(): PWAState {
 
   // Request push notification permission and subscribe
   const enablePushNotifications = useCallback(async () => {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
       toast.error("Push notifications are not supported on this browser.");
       return;
     }
@@ -166,8 +188,9 @@ export function usePWA(): PWAState {
     isOnline,
     isInstallable,
     isInstalled,
-    isIOS: platform,
-    isAndroid: android,
+    isIOS: platform === "ios",
+    isAndroid: platform === "android",
+    platform,
     deferredPrompt,
     pushSubscription,
     pushPermission,

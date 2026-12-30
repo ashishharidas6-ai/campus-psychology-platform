@@ -41,6 +41,12 @@
       "purpose": "any"
     },
     {
+      "src": "/icon-180.svg",
+      "sizes": "180x180",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
       "src": "/icon-192.svg",
       "sizes": "192x192",
       "type": "image/svg+xml",
@@ -71,6 +77,22 @@
       "purpose": "maskable"
     }
   ],
+  "screenshots": [
+    {
+      "src": "/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "form_factor": "narrow",
+      "label": "Campus Care - Mental health support platform"
+    },
+    {
+      "src": "/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "form_factor": "wide",
+      "label": "Campus Care - Desktop view"
+    }
+  ],
   "categories": ["health", "education", "lifestyle"],
   "lang": "en",
   "dir": "ltr",
@@ -88,6 +110,23 @@
       "description": "Access your student counseling dashboard",
       "url": "/student/dashboard",
       "icons": [{ "src": "/icon-192.svg", "sizes": "192x192" }]
+    },
+    {
+      "name": "Counselor Dashboard",
+      "short_name": "Counselor Portal",
+      "description": "Access your counselor appointment dashboard",
+      "url": "/counselor/dashboard",
+      "icons": [{ "src": "/icon-192.svg", "sizes": "192x192" }]
+    }
+  ],
+  "related_applications": [
+    {
+      "platform": "play",
+      "url": "https://play.google.com/store/apps/details?id=com.campuscare.app"
+    },
+    {
+      "platform": "itunes",
+      "url": "https://apps.apple.com/app/campus-care"
     }
   ]
 }
