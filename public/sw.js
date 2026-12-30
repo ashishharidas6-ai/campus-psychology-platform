@@ -3,25 +3,25 @@
  * Handles caching, offline support, and push notifications.
  */
 
-const CACHE_NAME = "campus-care-v2";
-const STATIC_CACHE = "campus-care-static-v2";
-const API_CACHE = "campus-care-api-v2";
+const CACHE_NAME = "campus-care-v1";
+const STATIC_CACHE = "campus-care-static-v1";
+const API_CACHE = "campus-care-api-v1";
 
 // Static assets to cache aggressively (cache-first)
 const STATIC_ASSETS = [
   "/",
   "/offline.html",
   "/manifest.json",
-  "/icon-72.png",
-    "/icon-96.png",
-    "/icon-128.png",
-    "/icon-144.png",
-    "/icon-152.png",
-    "/icon-192.png",
-    "/icon-384.png",
-    "/icon-512.png",
-    "/icon-192-maskable.png",
-    "/icon-512-maskable.png",
+  "/icon-72.svg",
+  "/icon-96.svg",
+  "/icon-128.svg",
+  "/icon-144.svg",
+  "/icon-152.svg",
+  "/icon-192.svg",
+  "/icon-384.svg",
+  "/icon-512.svg",
+  "/icon-192-maskable.svg",
+  "/icon-512-maskable.svg",
   "/favicon.ico",
   "/placeholder.svg",
   "/robots.txt",
@@ -53,23 +53,13 @@ function isCacheableAPI(url) {
   return CACHEABLE_API_ROUTES.some((route) => url.pathname.startsWith(route));
 }
 
-function isViteDevRequest(url) {
-  return (
-    url.pathname.startsWith("/src/") ||
-    url.pathname.startsWith("/node_modules/") ||
-    url.pathname.startsWith("/@vite/") ||
-    url.pathname.startsWith("/@react-refresh") ||
-    url.pathname.startsWith("/@fs/") ||
-    url.pathname.startsWith("/@id/") ||
-    url.searchParams.has("t")
-  );
-}
-
 function isStaticAsset(url) {
   return (
     url.origin === self.location.origin &&
-    !isViteDevRequest(url) &&
-    (url.pathname.startsWith("/assets/") ||
+    (url.pathname.startsWith("/_next/") ||
+      url.pathname.startsWith("/src/") ||
+      url.pathname.endsWith(".js") ||
+      url.pathname.endsWith(".css") ||
       url.pathname.endsWith(".svg") ||
       url.pathname.endsWith(".png") ||
       url.pathname.endsWith(".ico") ||
@@ -113,11 +103,6 @@ self.addEventListener("fetch", (event) => {
 
   // Skip chrome-extension and other non-http schemes
   if (!url.protocol.startsWith("http")) {
-    return;
-  }
-
-  // Never intercept Vite dev server modules or pre-bundled dependencies
-  if (url.origin === self.location.origin && isViteDevRequest(url)) {
     return;
   }
 
@@ -208,7 +193,7 @@ self.addEventListener("fetch", (event) => {
 
 // Push event: show notification when push received
 self.addEventListener("push", (event) => {
-  let data = { title: "Campus Care", body: "You have a new notification.", icon: "/icon-192.png", tag: "default" };
+  let data = { title: "Campus Care", body: "You have a new notification.", icon: "/icon-192.svg", tag: "default" };
 
   if (event.data) {
     try {
@@ -220,8 +205,8 @@ self.addEventListener("push", (event) => {
 
   const options = {
     body: data.body,
-    icon: data.icon || "/icon-192.png",
-    badge: "/icon-72.png",
+    icon: data.icon || "/icon-192.svg",
+    badge: "/icon-72.svg",
     tag: data.tag || "default",
     data: data.data || {},
     actions: data.actions || [],

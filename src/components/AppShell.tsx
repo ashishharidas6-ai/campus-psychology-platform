@@ -20,7 +20,6 @@ import { DemoBanner } from "./DemoBanner";
 import { NotificationBell } from "./NotificationBell";
 import { RealtimeNotificationToast } from "./RealtimeNotificationToast";
 import { OfflineIndicator } from "./OfflineIndicator";
-import { ThemeToggle } from "./ThemeToggle";
 import { getCurrentUser, signOut, type UserRole } from "@/lib/auth";
 import { listConversations } from "@/lib/api";
 import { consumeReseededNotice, subscribeToStore } from "@/lib/store";
@@ -105,22 +104,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
+    <div className="min-h-screen bg-white text-[#1B2F3A] flex flex-col">
       <DemoBanner />
       <RealtimeNotificationToast />
       <OfflineIndicator />
       <div className="flex-1 flex flex-col md:flex-row">
         {/* Desktop Left Side Navigation */}
-        <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:top-[33px] md:bottom-0 bg-muted border-r border-border z-30">
-          <div className="p-6 flex items-center gap-3 border-b border-border">
-            <div className="w-9 h-9 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+        <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:top-[33px] md:bottom-0 bg-[#EEF5F4] border-r border-[#D4E4E1] z-30">
+          <div className="p-6 flex items-center gap-3 border-b border-[#D4E4E1]">
+            <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
               <Brain className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <p className="font-heading font-semibold text-sm text-foreground leading-tight">
+              <p className="font-heading font-semibold text-sm text-[#1B2F3A] leading-tight">
                 Campus Psychology Consultation Platform
               </p>
-              <p className="text-xs text-muted-foreground capitalize mt-0.5">{user.role} portal</p>
+              <p className="text-xs text-slate-600 capitalize mt-0.5">{user.role} portal</p>
             </div>
           </div>
 
@@ -137,8 +136,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className={cn(
                     "flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors",
                     isActive
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-foreground hover:bg-muted/50"
+                      ? "bg-teal-700 text-white shadow-sm"
+                      : "text-[#1B2F3A] hover:bg-white/80"
                   )}
                 >
                   <span className="flex items-center gap-3 min-w-0">
@@ -150,8 +149,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       className={cn(
                         "px-2 py-0.5 rounded-full text-[11px] font-bold leading-none shrink-0",
                         isActive
-                          ? "bg-background text-primary"
-                          : "bg-primary text-primary-foreground"
+                          ? "bg-white text-teal-800"
+                          : "bg-teal-700 text-white"
                       )}
                       aria-label={`${unreadMessages} unread messages`}
                     >
@@ -163,14 +162,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          <div className="p-4 border-t border-border space-y-3">
+          <div className="p-4 border-t border-[#D4E4E1] space-y-3">
             <div className="flex items-center gap-3 px-2">
-              <div className="w-8 h-8 rounded-full bg-background border border-border flex items-center justify-center text-primary shrink-0">
+              <div className="w-8 h-8 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shrink-0">
                 <User className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground truncate">{user.name}</p>
-                <p className="text-xs text-muted-foreground truncate">{user.email}</p>
+                <p className="text-sm font-medium text-[#1B2F3A] truncate">{user.name}</p>
+                <p className="text-xs text-slate-600 truncate">{user.email}</p>
               </div>
             </div>
             <button
@@ -186,15 +185,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Main Content Area */}
         <div className="flex-1 md:pl-64 flex flex-col min-h-full">
           {/* Top Header */}
-          <header className="sticky top-0 z-20 bg-background/95 backdrop-blur-sm border-b border-border px-4 md:px-8 h-16 flex items-center justify-between">
+          <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#D4E4E1] px-4 md:px-8 h-16 flex items-center justify-between">
             <div className="flex items-center gap-2 md:hidden min-w-0">
-              <Brain className="w-5 h-5 text-primary shrink-0" />
-              <span className="font-heading font-semibold text-sm text-foreground truncate">
+              <Brain className="w-5 h-5 text-teal-700 shrink-0" />
+              <span className="font-heading font-semibold text-sm text-[#1B2F3A] truncate">
                 Campus Psychology Platform
               </span>
             </div>
-            <div className="hidden md:block text-sm text-muted-foreground">
-              All times displayed in <span className="font-medium text-foreground">IST (Asia/Kolkata)</span>
+            <div className="hidden md:block text-sm text-slate-600">
+              All times displayed in <span className="font-medium text-[#1B2F3A]">IST (Asia/Kolkata)</span>
             </div>
 
             <div className="flex items-center gap-2">
@@ -204,12 +203,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <Link
                 to="/settings"
-                className="md:hidden p-2 rounded-lg text-foreground hover:bg-muted/50"
+                className="md:hidden p-2 rounded-lg text-[#1B2F3A] hover:bg-[#EEF5F4]"
                 aria-label="Settings"
               >
                 <Settings className="w-5 h-5" />
               </Link>
-              <ThemeToggle />
             </div>
           </header>
 
@@ -220,7 +218,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Mobile Bottom Navigation */}
         <nav
-          className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-background border-t border-border flex items-center justify-around px-1 z-40"
+          className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white border-t border-[#D4E4E1] flex items-center justify-around px-1 z-40"
           aria-label="Mobile navigation"
         >
           {navItems.slice(0, 5).map((item) => {
@@ -234,13 +232,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 to={item.href}
                 className={cn(
                   "flex flex-col items-center justify-center flex-1 h-full text-[11px] font-medium transition-colors px-1",
-                  isActive ? "text-primary" : "text-muted-foreground hover:text-primary"
+                  isActive ? "text-teal-700" : "text-slate-600 hover:text-teal-700"
                 )}
               >
                 <div className="relative">
                   <item.icon className="w-5 h-5 mb-0.5" />
                   {isMessages && unreadMessages > 0 && (
-                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center leading-none">
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-teal-700 text-white text-[10px] font-bold flex items-center justify-center leading-none">
                       {unreadMessages > 99 ? "99+" : unreadMessages}
                     </span>
                   )}

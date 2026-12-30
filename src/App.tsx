@@ -16,7 +16,6 @@ import Messages from "@/pages/Messages";
 import Resources from "@/pages/Resources";
 import ResourceDetail from "@/pages/ResourceDetail";
 import CounselorDashboard from "@/pages/CounselorDashboard";
-import CounselorMessages from "@/pages/CounselorMessages";
 import AvailabilityManager from "@/pages/AvailabilityManager";
 import SessionRecord from "@/pages/SessionRecord";
 import DocumentUpload from "@/pages/DocumentUpload";
@@ -121,14 +120,6 @@ export function App() {
           element={
             <RequireRole roles={["counselor"]}>
               <Messages />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/counselor/messages/dashboard"
-          element={
-            <RequireRole roles={["counselor"]}>
-              <CounselorMessages />
             </RequireRole>
           }
         />
