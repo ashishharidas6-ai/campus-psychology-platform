@@ -1482,24 +1482,21 @@ export async function sendMessage(
   });
 
   try {
-    const { data: sessionData } = await supabase.auth.getSession();
-    if (sessionData.session?.user?.id === userId) {
-      await supabase.from("messages").insert({
-        id: sentMessage.id,
-        conversation_id: sentMessage.conversationId,
-        sender_id: sentMessage.senderId,
-        sender_name: sentMessage.senderName,
-        body: sentMessage.body,
-        sent_at: sentMessage.sentAt,
-      });
+    await supabase.from("messages").insert({
+      id: sentMessage.id,
+      conversation_id: sentMessage.conversationId,
+      sender_id: sentMessage.senderId,
+      sender_name: sentMessage.senderName,
+      body: sentMessage.body,
+      sent_at: sentMessage.sentAt,
+    });
 
-      await supabase
-        .from("conversations")
-        .update({ updated_at: sentMessage.sentAt })
-        .eq("id", conversationId);
-    }
+    await supabase
+      .from("conversations")
+      .update({ updated_at: sentMessage.sentAt })
+      .eq("id", conversationId);
   } catch {
-    // Best-effort remote sync
+    // Best-effort remote sync; local store remains authoritative fallback
   }
 
   return sentMessage;
@@ -1522,6 +1519,15 @@ export async function markRead(userId: string, conversationId: string): Promise<
       conv.participants.push({ userId, lastReadAt: nowIso });
     }
   });
+
+  try {
+    await supabase
+      .from("conversations")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("id", conversationId);
+  } catch {
+    // Best-effort remote sync
+  }
 }
 
 export interface SessionRecordInput {
