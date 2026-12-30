@@ -34,7 +34,7 @@ export default function Messages() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
-    const [showMobileChat, setShowMobileChat] = useState(false);
+  const [mobileShowChat, setMobileShowChat] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -200,7 +200,7 @@ export default function Messages() {
           input={input}
           onInputChange={handleInputChange}
           sending={sending}
-          onBack={() => setShowMobileChat(false)}
+          onBack={() => setMobileShowChat(false)}
         />
       </div>
     );
@@ -215,7 +215,7 @@ export default function Messages() {
         user={user}
         onSelect={(convId) => {
           setActiveConvId(convId);
-          setShowMobileChat(true);
+          setMobileShowChat(true);
         }}
         activeConvId={activeConvId}
       />
