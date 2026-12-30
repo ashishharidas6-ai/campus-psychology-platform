@@ -1,29 +1,10 @@
 import { cn } from "@/lib/utils";
-import { Clock, Check, CheckCheck } from "lucide-react";
-
-export type MessageStatus = "sending" | "sent" | "delivered" | "read";
 
 interface MessageBubbleProps {
   text: string;
   timestamp: string;
   isSender: boolean;
   senderName?: string;
-  status?: MessageStatus;
-}
-
-function statusIcon(status: MessageStatus | undefined) {
-  switch (status) {
-    case "sending":
-      return <Clock className="w-3.5 h-3.5 animate-spin" />;
-    case "sent":
-      return <Check className="w-3.5 h-3.5" />;
-    case "delivered":
-      return <CheckCheck className="w-3.5 h-3.5" />;
-    case "read":
-      return <CheckCheck className="w-3.5 h-3.5 fill-current" />;
-    default:
-      return <Check className="w-3.5 h-3.5" />;
-  }
 }
 
 export function MessageBubble({
@@ -31,7 +12,6 @@ export function MessageBubble({
   timestamp,
   isSender,
   senderName,
-  status = "sent",
 }: MessageBubbleProps) {
   return (
     <div
@@ -54,27 +34,13 @@ export function MessageBubble({
         )}
       >
         <p className="leading-relaxed whitespace-pre-wrap">{text}</p>
-      </div>
-      <div
-        className={cn(
-          "flex items-center gap-1 mt-1 text-[11px] text-slate-400 px-1",
-          isSender ? "justify-end" : "justify-start"
-        )}
-      >
-        <span>{timestamp}</span>
-        {isSender && (
-          <span
-            className={cn(
-              status === "sending"
-                ? "text-slate-400 animate-pulse"
-                : status === "read"
-                  ? "text-teal-600"
-                  : "text-slate-400"
-            )}
-          >
-            {statusIcon(status)}
-          </span>
-        )}
+        <span
+          className={cn("block mt-1 text-[11px] text-slate-400", isSender
+            ? "text-right"
+            : "text-left")}
+        >
+          {timestamp}
+        </span>
       </div>
     </div>
   );

@@ -1,0 +1,91 @@
+import { cn } from "@/lib/utils";
+import { MessageCircle } from "lucide-react";
+import type { ConversationView } from "@/lib/api";
+import type { MessageItem } from "@/data/sampleData";
+import { formatISTTime } from "@/lib/time";
+
+interface ConversationListProps {
+  conversations: ConversationView[];
+  messages: MessageItem[];
+  user: { id: string; name: string; role: string };
+  onSelect: (convId: string) => void;
+  activeConvId: string | null;
+}
+
+export function ConversationList({
+  conversations,
+  messages,
+  user,
+  onSelect,
+  activeConvId,
+}: ConversationListProps) {
+  // Compute last message per conversation from the messages array
+  const lastMsgByConv = new Map<string, MessageItem>();
+  for (const msg of messages) {
+    const existing = lastMsgByConv.get(msg.conversationId);
+    if (!existing || new Date(msg.sentAt).getTime() > new Date(existing.sentAt).getTime()) {
+      lastMsgByConv.set(msg.conversationId, msg);
+    }
+  }
+
+  const handleSelect = (conv: ConversationView) => {
+    onSelect(conv.id);
+  };
+
+  if (conversations.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full p-8 text-center">
+        <MessageCircle className="w-10 h-10 text-slate-300 mb-3" />
+        <p className="text-sm text-slate-500">No conversations yet</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full border-r border-[#D4E4E1] bg-[#EEF5F4]/30">
+      <div className="border-b border-[#D4E4E1] bg-white px-4 py-3">
+        <h2 className="text-sm font-semibold text-[#1B2F3A]">Conversations</h2>
+      </div>
+      <div className="flex-1 overflow-y-auto divide-y divide-[#D4E4E1]">
+        {conversations.map((conv) => {
+          const name =
+            user.role === "student" ? conv.counselorName : conv.studentName;
+          const isSelected = conv.id === activeConvId;
+          const lastMsg = lastMsgByConv.get(conv.id);
+          const lastMsgTime = lastMsg
+            ? formatISTTime(lastMsg.sentAt)
+            : formatISTTime(conv.updatedAt);
+
+          return (
+            <button
+              key={conv.id}
+              onClick={() => handleSelect(conv)}
+              className={cn(
+                "w-full text-left px-4 py-4 flex items-center gap-3 transition-colors",
+                isSelected
+                  ? "bg-teal-50 border-l-4 border-l-teal-700"
+                  : "hover:bg-slate-50",
+                !conv.canSend ? "opacity-70 grayscale" : ""
+              )}
+            >
+              <div className="w-10 h-10 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shadow-sm flex-shrink-0">
+                <MessageCircle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-[#1B2F3A] truncate">
+                  {name}
+                </p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {lastMsg ? lastMsg.body : "No messages yet"}
+                </p>
+              </div>
+              <span className="text-[10px] text-slate-400 whitespace-nowrap shrink-0">
+                {lastMsgTime}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
