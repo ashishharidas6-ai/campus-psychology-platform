@@ -28,6 +28,30 @@
 }
 
 @layer base {
+  .dark {
+    --background: 210 30% 7%;
+    --foreground: 210 20% 94%;
+    --card: 210 30% 10%;
+    --card-foreground: 210 20% 94%;
+    --popover: 210 30% 10%;
+    --popover-foreground: 210 20% 94%;
+    --primary: 178 74% 45%;
+    --primary-foreground: 210 30% 7%;
+    --secondary: 167 36% 45%;
+    --secondary-foreground: 210 20% 94%;
+    --muted: 210 20% 14%;
+    --muted-foreground: 215 16% 55%;
+    --accent: 210 20% 16%;
+    --accent-foreground: 210 20% 94%;
+    --destructive: 0 62.8% 50.6%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 210 20% 22%;
+    --input: 210 20% 22%;
+    --ring: 178 74% 45%;
+  }
+}
+
+@layer base {
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }

@@ -20,6 +20,7 @@ import { DemoBanner } from "./DemoBanner";
 import { NotificationBell } from "./NotificationBell";
 import { RealtimeNotificationToast } from "./RealtimeNotificationToast";
 import { OfflineIndicator } from "./OfflineIndicator";
+import { ThemeToggle } from "./ThemeToggle";
 import { getCurrentUser, signOut, type UserRole } from "@/lib/auth";
 import { listConversations } from "@/lib/api";
 import { consumeReseededNotice, subscribeToStore } from "@/lib/store";
@@ -104,22 +105,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-white text-[#1B2F3A] flex flex-col">
+    <div className="min-h-screen bg-background text-foreground flex flex-col">
       <DemoBanner />
       <RealtimeNotificationToast />
       <OfflineIndicator />
       <div className="flex-1 flex flex-col md:flex-row">
         {/* Desktop Left Side Navigation */}
-        <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:top-[33px] md:bottom-0 bg-[#EEF5F4] border-r border-[#D4E4E1] z-30">
-          <div className="p-6 flex items-center gap-3 border-b border-[#D4E4E1]">
+        <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:top-[33px] md:bottom-0 bg-muted border-r border-border z-30">
+          <div className="p-6 flex items-center gap-3 border-b border-border">
             <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
               <Brain className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <p className="font-heading font-semibold text-sm text-[#1B2F3A] leading-tight">
+              <p className="font-heading font-semibold text-sm text-foreground leading-tight">
                 Campus Psychology Consultation Platform
               </p>
-              <p className="text-xs text-slate-600 capitalize mt-0.5">{user.role} portal</p>
+              <p className="text-xs text-muted-foreground capitalize mt-0.5">{user.role} portal</p>
             </div>
           </div>
 
@@ -137,7 +138,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     "flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors",
                     isActive
                       ? "bg-teal-700 text-white shadow-sm"
-                      : "text-[#1B2F3A] hover:bg-white/80"
+                      : "text-foreground hover:bg-muted"
                   )}
                 >
                   <span className="flex items-center gap-3 min-w-0">
@@ -149,7 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       className={cn(
                         "px-2 py-0.5 rounded-full text-[11px] font-bold leading-none shrink-0",
                         isActive
-                          ? "bg-white text-teal-800"
+                          ? "bg-background text-teal-800"
                           : "bg-teal-700 text-white"
                       )}
                       aria-label={`${unreadMessages} unread messages`}
@@ -162,14 +163,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          <div className="p-4 border-t border-[#D4E4E1] space-y-3">
+          <div className="p-4 border-t border-border space-y-3">
             <div className="flex items-center gap-3 px-2">
-              <div className="w-8 h-8 rounded-full bg-white border border-[#D4E4E1] flex items-center justify-center text-teal-700 shrink-0">
+              <div className="w-8 h-8 rounded-full bg-background border border-border flex items-center justify-center text-teal-700 shrink-0">
                 <User className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-medium text-[#1B2F3A] truncate">{user.name}</p>
-                <p className="text-xs text-slate-600 truncate">{user.email}</p>
+                <p className="text-sm font-medium text-foreground truncate">{user.name}</p>
+                <p className="text-xs text-muted-foreground truncate">{user.email}</p>
               </div>
             </div>
             <button
@@ -185,15 +186,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Main Content Area */}
         <div className="flex-1 md:pl-64 flex flex-col min-h-full">
           {/* Top Header */}
-          <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#D4E4E1] px-4 md:px-8 h-16 flex items-center justify-between">
+          <header className="sticky top-0 z-20 bg-background/95 backdrop-blur-sm border-b border-border px-4 md:px-8 h-16 flex items-center justify-between">
             <div className="flex items-center gap-2 md:hidden min-w-0">
+              <ThemeToggle />
               <Brain className="w-5 h-5 text-teal-700 shrink-0" />
-              <span className="font-heading font-semibold text-sm text-[#1B2F3A] truncate">
+              <span className="font-heading font-semibold text-sm text-foreground truncate">
                 Campus Psychology Platform
               </span>
             </div>
-            <div className="hidden md:block text-sm text-slate-600">
-              All times displayed in <span className="font-medium text-[#1B2F3A]">IST (Asia/Kolkata)</span>
+            <div className="hidden md:block text-sm text-muted-foreground">
+              All times displayed in <span className="font-medium text-foreground">IST (Asia/Kolkata)</span>
             </div>
 
             <div className="flex items-center gap-2">
@@ -201,9 +203,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="hidden md:block">
                 {user.role === "student" && <EmergencyHeader />}
               </div>
+              <ThemeToggle />
               <Link
                 to="/settings"
-                className="md:hidden p-2 rounded-lg text-[#1B2F3A] hover:bg-[#EEF5F4]"
+                className="md:hidden p-2 rounded-lg text-foreground hover:bg-muted"
                 aria-label="Settings"
               >
                 <Settings className="w-5 h-5" />
@@ -218,7 +221,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Mobile Bottom Navigation */}
         <nav
-          className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white border-t border-[#D4E4E1] flex items-center justify-around px-1 z-40"
+          className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-background border-t border-border flex items-center justify-around px-1 z-40"
           aria-label="Mobile navigation"
         >
           {navItems.slice(0, 5).map((item) => {
@@ -232,7 +235,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 to={item.href}
                 className={cn(
                   "flex flex-col items-center justify-center flex-1 h-full text-[11px] font-medium transition-colors px-1",
-                  isActive ? "text-teal-700" : "text-slate-600 hover:text-teal-700"
+                  isActive ? "text-teal-700" : "text-muted-foreground hover:text-teal-700"
                 )}
               >
                 <div className="relative">
