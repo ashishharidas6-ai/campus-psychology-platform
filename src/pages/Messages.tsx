@@ -248,12 +248,12 @@ export default function Messages() {
         <div>
           {/* Mobile and desktop layout */}
           <div className="lg:hidden">
-            {activeConv ? (
-              <MobileChat />
-            ) : (
-              <MobileList />
-            )}
-          </div>
+                      {mobileShowChat ? (
+                        <MobileChat />
+                      ) : (
+                        <MobileList />
+                      )}
+                    </div>
 
           {/* Desktop: split view */}
           <div className="hidden lg:flex gap-4 h-[600px]">
