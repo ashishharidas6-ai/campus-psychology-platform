@@ -2793,6 +2793,7 @@ export async function broadcastReadReceipt(
   userName: string
 ): Promise<void> {
   const channel = supabase.channel(`messages:${conversationId}`);
+  await channel.subscribe();
   await channel.send({
     type: "broadcast",
     event: "read_receipt",
@@ -2810,10 +2811,28 @@ export async function broadcastPresence(
   status: "online" | "offline" | "away"
 ): Promise<void> {
   const channel = supabase.channel(`messages:${conversationId}`);
+  await channel.subscribe();
   await channel.send({
     type: "broadcast",
     event: "presence",
     payload: { userId, userName, status },
+  });
+}
+
+/**
+ * Broadcast a delivery receipt for a message on a conversation channel.
+ */
+export async function broadcastDeliveredStatus(
+  conversationId: string,
+  messageId: string,
+  userId: string
+): Promise<void> {
+  const channel = supabase.channel(`messages:${conversationId}`);
+  await channel.subscribe();
+  await channel.send({
+    type: "broadcast",
+    event: "delivered",
+    payload: { messageId, userId },
   });
 }
 
@@ -2827,6 +2846,7 @@ export async function broadcastCounselorAlert(
   preview: string
 ): Promise<void> {
   const channel = supabase.channel(`counselor:${counselorId}:notifications`);
+  await channel.subscribe();
   await channel.send({
     type: "broadcast",
     event: "new_message_alert",
@@ -3021,6 +3041,7 @@ export async function broadcastTypingStatus(
   isTyping: boolean
 ): Promise<void> {
   const channel = supabase.channel(`messages:${conversationId}`);
+  await channel.subscribe();
   await channel.send({
     type: "broadcast",
     event: "typing",
@@ -3033,6 +3054,7 @@ export async function broadcastRealtimeMessage(
   message: MessageItem
 ): Promise<void> {
   const channel = supabase.channel(`messages:${conversationId}`);
+  await channel.subscribe();
   await channel.send({
     type: "broadcast",
     event: "new_message",

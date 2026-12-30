@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  broadcastDeliveredStatus,
   broadcastReadReceipt,
   broadcastRealtimeMessage,
   broadcastTypingStatus,
@@ -43,6 +44,17 @@ export function useRealtimeConversation({
   const [status, setStatus] = useState<RealtimeConnectionStatus>("connecting");
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
+  // Keep latest callbacks in a ref so the channel effect does not need to
+  // depend on them (they are recreated on every render by the caller).
+  const callbacksRef = useRef({
+    onNewMessage,
+    onDelivered,
+    onReadReceipt,
+    onTyping,
+    onPresence,
+  });
+  callbacksRef.current = { onNewMessage, onDelivered, onReadReceipt, onTyping, onPresence };
+
   const broadcastMessage = useCallback(
     (message: MessageItem) => {
       if (channelRef.current) {
@@ -81,6 +93,8 @@ export function useRealtimeConversation({
           event: "delivered",
           payload: { messageId, userId },
         });
+      } else {
+        void broadcastDeliveredStatus(conversationId, messageId, userId);
       }
     },
     [conversationId, userId]
@@ -119,28 +133,31 @@ export function useRealtimeConversation({
         },
         (payload) => {
           if (payload.new) {
-            onNewMessage(payload.new as MessageItem);
+            callbacksRef.current.onNewMessage(payload.new as MessageItem);
           }
         }
       )
       .on("broadcast", { event: "new_message" }, ({ payload }) => {
         if (payload && typeof payload === "object" && "id" in payload) {
-          onNewMessage(payload as MessageItem);
+          callbacksRef.current.onNewMessage(payload as MessageItem);
         }
       })
       .on("broadcast", { event: "typing" }, ({ payload }) => {
         if (payload && typeof payload === "object" && "userId" in payload) {
-          onTyping?.(payload as TypingPayload);
+          callbacksRef.current.onTyping?.(payload as TypingPayload);
         }
       })
       .on("broadcast", { event: "delivered" }, ({ payload }) => {
         if (payload && typeof payload === "object" && "messageId" in payload) {
-          onDelivered?.(payload as { messageId: string; userId: string });
+          callbacksRef.current.onDelivered?.(payload as {
+            messageId: string;
+            userId: string;
+          });
         }
       })
       .on("broadcast", { event: "read_receipt" }, ({ payload }) => {
         if (payload && typeof payload === "object" && "messageId" in payload) {
-          onReadReceipt?.(payload as {
+          callbacksRef.current.onReadReceipt?.(payload as {
             messageId: string;
             userId: string;
             userName: string;
@@ -149,7 +166,7 @@ export function useRealtimeConversation({
       })
       .on("broadcast", { event: "presence" }, ({ payload }) => {
         if (payload && typeof payload === "object" && "userId" in payload) {
-          onPresence?.(payload as {
+          callbacksRef.current.onPresence?.(payload as {
             userId: string;
             userName: string;
             status: string;
@@ -187,16 +204,7 @@ export function useRealtimeConversation({
       channelRef.current = null;
       setStatus("disconnected");
     };
-  }, [
-    conversationId,
-    userId,
-    userName,
-    onNewMessage,
-    onDelivered,
-    onReadReceipt,
-    onTyping,
-    onPresence,
-  ]);
+  }, [conversationId, userId, userName]);
 
   return {
     status,
