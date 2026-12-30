@@ -257,19 +257,19 @@ export default function Messages() {
     void broadcastTyping(false);
 
     const tempId = `sending-${Date.now()}`;
-      setDeliveryStatus((prev) => ({ ...prev, [tempId]: "sending" }));
-      try {
-        const newMsg = await sendMessage(user.id, activeConv.id, text);
-        setMsgList((prev) => (prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]));
-        setDeliveryStatus((prev) => {
-          const next = { ...prev };
-          delete next[tempId];
-          next[newMsg.id] = "sent";
-          return next;
-        });
-        void broadcastMessage(newMsg);
-      } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to send message");
+    setDeliveryStatus((prev) => ({ ...prev, [tempId]: "sending" }));
+    try {
+      const newMsg = await sendMessage(user.id, activeConv.id, text);
+      setMsgList((prev) => (prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]));
+      setDeliveryStatus((prev) => {
+        const next = { ...prev };
+        delete next[tempId];
+        next[newMsg.id] = "sent";
+        return next;
+      });
+      void broadcastMessage(newMsg);
+    } catch (err) {
+      void toast.error(err instanceof Error ? err.message : "Failed to send message");
       setInput(text);
     } finally {
       setSending(false);
