@@ -34,7 +34,7 @@ export default function Messages() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [showChat, setShowChat] = useState(false);
+    const [showMobileChat, setShowMobileChat] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -43,10 +43,12 @@ export default function Messages() {
     try {
       const list = await listConversations(user.id);
       setConversations(list);
-      setActiveConvId((prev) => {
-        if (prev && list.some((c) => c.id === prev)) return prev;
-        return list[0]?.id ?? null;
-      });
+      if (
+        !activeConvId ||
+        !list.some((c) => c.id === activeConvId)
+      ) {
+        setActiveConvId(list[0]?.id ?? null);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load conversations");
     } finally {
@@ -186,6 +188,40 @@ export default function Messages() {
     }
   };
 
+  // Mobile fullscreen chat overlay component
+  const MobileChat = () => {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col bg-white">
+        <ChatView
+          activeConv={activeConv}
+          user={user}
+          messages={msgList}
+          onSend={handleSend}
+          input={input}
+          onInputChange={handleInputChange}
+          sending={sending}
+          onBack={() => setShowMobileChat(false)}
+        />
+      </div>
+    );
+  };
+
+  // Mobile conversation list component
+  const MobileList = () => {
+    return (
+      <ConversationList
+        conversations={conversations}
+        messages={allMessages}
+        user={user}
+        onSelect={(convId) => {
+          setActiveConvId(convId);
+          setShowMobileChat(true);
+        }}
+        activeConvId={activeConvId}
+      />
+    );
+  };
+
   return (
     <div className="space-y-4 max-w-5xl mx-auto">
       <div>
@@ -209,31 +245,13 @@ export default function Messages() {
           </div>
         </Card>
       ) : (
-        <>
-          {/* Mobile: single column, toggle between list and chat */}
+        <div>
+          {/* Mobile and desktop layout */}
           <div className="lg:hidden">
-            {showChat && activeConv ? (
-              <ChatView
-                activeConv={activeConv}
-                user={user}
-                messages={msgList}
-                onSend={handleSend}
-                input={input}
-                onInputChange={handleInputChange}
-                sending={sending}
-                onBack={() => setShowChat(false)}
-              />
+            {activeConv ? (
+              <MobileChat />
             ) : (
-              <ConversationList
-                conversations={conversations}
-                messages={allMessages}
-                user={user}
-                onSelect={(convId) => {
-                  setActiveConvId(convId);
-                  setShowChat(true);
-                }}
-                activeConvId={activeConvId}
-              />
+              <MobileList />
             )}
           </div>
 
@@ -269,7 +287,7 @@ export default function Messages() {
               )}
             </div>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

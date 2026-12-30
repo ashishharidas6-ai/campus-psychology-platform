@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { useEffect, useRef } from "react";
 import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ interface ChatViewProps {
   onInputChange: (value: string) => void;
   sending: boolean;
   onBack?: () => void;
+  fullscreen?: boolean;
 }
 
 export function ChatView({
@@ -30,6 +32,7 @@ export function ChatView({
   onInputChange,
   sending,
   onBack,
+  fullscreen = false,
 }: ChatViewProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -44,7 +47,12 @@ export function ChatView({
     : "";
 
   return (
-    <div className="flex flex-col h-full border-l border-[#D4E4E1] bg-white">
+    <div
+      className={cn(
+        "flex flex-col h-full bg-white",
+        fullscreen ? "" : "border-l border-[#D4E4E1]"
+      )}
+    >
       <ChatHeader partnerName={partnerName} onBack={onBack} />
 
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
