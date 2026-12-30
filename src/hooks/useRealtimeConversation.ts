@@ -1,0 +1,178 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  broadcastReadReceipt,
+  broadcastRealtimeMessage,
+  broadcastTypingStatus,
+  type RealtimeConnectionStatus,
+  type TypingPayload,
+} from "@/lib/supabaseApi";
+import type { MessageItem } from "@/data/sampleData";
+
+interface UseRealtimeConversationProps {
+  conversationId: string;
+  userId: string;
+  userName: string;
+  onNewMessage: (message: MessageItem) => void;
+  onReadReceipt?: (receipt: {
+    messageId: string;
+    userId: string;
+    userName: string;
+  }) => void;
+  onTyping?: (typing: TypingPayload) => void;
+  onPresence?: (presence: {
+    userId: string;
+    userName: string;
+    status: string;
+  }) => void;
+  onStatusChange?: (status: RealtimeConnectionStatus) => void;
+}
+
+export function useRealtimeConversation({
+  conversationId,
+  userId,
+  userName,
+  onNewMessage,
+  onReadReceipt,
+  onTyping,
+  onPresence,
+  onStatusChange,
+}: UseRealtimeConversationProps) {
+  const [status, setStatus] = useState<RealtimeConnectionStatus>("connecting");
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+
+  const broadcastMessage = useCallback(
+    (message: MessageItem) => {
+      if (channelRef.current) {
+        void channelRef.current.send({
+          type: "broadcast",
+          event: "new_message",
+          payload: message,
+        });
+      } else {
+        void broadcastRealtimeMessage(conversationId, message);
+      }
+    },
+    [conversationId]
+  );
+
+  const broadcastTyping = useCallback(
+    (isTyping: boolean) => {
+      if (channelRef.current) {
+        void channelRef.current.send({
+          type: "broadcast",
+          event: "typing",
+          payload: { userId, userName, isTyping },
+        });
+      } else {
+        void broadcastTypingStatus(conversationId, userId, userName, isTyping);
+      }
+    },
+    [conversationId, userId, userName]
+  );
+
+  const broadcastRead = useCallback(
+    (messageId: string) => {
+      if (channelRef.current) {
+        void channelRef.current.send({
+          type: "broadcast",
+          event: "read_receipt",
+          payload: { messageId, userId, userName },
+        });
+      } else {
+        void broadcastReadReceipt(conversationId, messageId, userId, userName);
+      }
+    },
+    [conversationId, userId, userName]
+  );
+
+  useEffect(() => {
+    if (!conversationId || !userId) return;
+
+    setStatus("connecting");
+
+    const channel = supabase.channel(`messages:${conversationId}`);
+
+    channel
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "messages",
+          filter: `conversation_id=eq.${conversationId}`,
+        },
+        (payload) => {
+          if (payload.new) {
+            onNewMessage(payload.new as MessageItem);
+          }
+        }
+      )
+      .on("broadcast", { event: "new_message" }, ({ payload }) => {
+        if (payload && typeof payload === "object" && "id" in payload) {
+          onNewMessage(payload as MessageItem);
+        }
+      })
+      .on("broadcast", { event: "typing" }, ({ payload }) => {
+        if (payload && typeof payload === "object" && "userId" in payload) {
+          onTyping?.(payload as TypingPayload);
+        }
+      })
+      .on("broadcast", { event: "read_receipt" }, ({ payload }) => {
+        if (payload && typeof payload === "object" && "messageId" in payload) {
+          onReadReceipt?.(payload as {
+            messageId: string;
+            userId: string;
+            userName: string;
+          });
+        }
+      })
+      .on("broadcast", { event: "presence" }, ({ payload }) => {
+        if (payload && typeof payload === "object" && "userId" in payload) {
+          onPresence?.(payload as {
+            userId: string;
+            userName: string;
+            status: string;
+          });
+        }
+      })
+      .subscribe((statusStr) => {
+        if (statusStr === "SUBSCRIBED") {
+          setStatus("connected");
+          // Announce presence when joining
+          void channel.send({
+            type: "broadcast",
+            event: "presence",
+            payload: { userId, userName, status: "online" },
+          });
+        } else if (
+          statusStr === "CLOSED" ||
+          statusStr === "CHANNEL_ERROR" ||
+          statusStr === "TIMED_OUT"
+        ) {
+          setStatus("disconnected");
+        }
+      });
+
+    channelRef.current = channel;
+
+    return () => {
+      // Announce offline presence when leaving
+      void channel.send({
+        type: "broadcast",
+        event: "presence",
+        payload: { userId, userName, status: "offline" },
+      });
+      void supabase.removeChannel(channel);
+      channelRef.current = null;
+      setStatus("disconnected");
+    };
+  }, [conversationId, userId, userName, onNewMessage, onReadReceipt, onTyping, onPresence]);
+
+  return {
+    status,
+    broadcastMessage,
+    broadcastTyping,
+    broadcastRead,
+  };
+}

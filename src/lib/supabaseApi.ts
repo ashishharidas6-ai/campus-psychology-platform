@@ -17,6 +17,26 @@ import { supabase } from "@/integrations/supabase/client";
 import { generateSalt, hashPassword } from "@/lib/crypto";
 import { ApiError } from "@/lib/api";
 import { formatISTDateTime } from "@/lib/time";
+import {
+  syncSlot,
+  syncSlots,
+  syncBooking,
+  syncBookings,
+  syncConversation,
+  syncMessage,
+  syncNotification,
+  syncNotificationRead,
+  syncSessionRecord,
+  softDeleteSyncSessionRecord,
+  syncDocument,
+  syncResource,
+  syncRosterEntry,
+  syncUser,
+  syncAuditEvent,
+  syncMessageRead,
+  syncUserPresence,
+  syncMessageQueueItem,
+} from "@/lib/neonSync";
 
 type DbUser = {
   id: string;
@@ -455,6 +475,16 @@ export async function openSlots(counselorId: string, slotInputs: SlotInput[]): P
     at: nowIso,
   });
 
+  void syncSlots(opened);
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: counselorId,
+    action: "slots_opened",
+    entityType: "slot",
+    entityId: opened.map((s) => s.id).join(","),
+    at: nowIso,
+  });
+
   return opened;
 }
 
@@ -483,6 +513,8 @@ export async function closeSlot(counselorId: string, slotId: string): Promise<Sl
     .from("slots")
     .update({ status: "closed", updated_at: nowIso })
     .eq("id", slotId);
+
+  void syncSlot({ ...slot, status: "closed", updatedAt: nowIso });
 
   // Decline any pending requests on this slot
   const { data: pendingBookings } = await supabase
@@ -513,6 +545,23 @@ export async function closeSlot(counselorId: string, slotId: string): Promise<Sl
         read_at: null,
         created_at: nowIso,
       });
+
+      void syncBooking({
+        ...booking,
+        status: "declined" as const,
+        declineReason: "slot_closed",
+        decidedAt: nowIso,
+        updatedAt: nowIso,
+      });
+      void syncNotification({
+        id: makeId("notif"),
+        userId: booking.studentId,
+        type: "booking_declined",
+        message: `Slot with ${slot.counselorName} was closed by the counselor.`,
+        bookingId: booking.id,
+        readAt: null,
+        createdAt: nowIso,
+      });
     }
   }
 
@@ -522,6 +571,15 @@ export async function closeSlot(counselorId: string, slotId: string): Promise<Sl
     action: "slot_closed",
     entity_type: "slot",
     entity_id: slotId,
+    at: nowIso,
+  });
+
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: counselorId,
+    action: "slot_closed",
+    entityType: "slot",
+    entityId: slotId,
     at: nowIso,
   });
 
@@ -677,6 +735,25 @@ export async function requestBooking(
     at: nowIso,
   });
 
+  void syncBooking(createdBooking);
+  void syncNotification({
+    id: makeId("notif"),
+    userId: slot.counselorId,
+    type: "booking_requested",
+    message: `${student.name} requested a consultation slot.`,
+    bookingId: createdBooking.id,
+    readAt: null,
+    createdAt: nowIso,
+  });
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: studentId,
+    action: "booking_requested",
+    entityType: "booking",
+    entityId: createdBooking.id,
+    at: nowIso,
+  });
+
   return createdBooking;
 }
 
@@ -722,11 +799,16 @@ export async function approveBooking(counselorId: string, bookingId: string): Pr
     .update({ status: "booked", updated_at: nowIso })
     .eq("id", slot.id);
 
+  void syncSlot({ ...slot, status: "booked", updatedAt: nowIso });
+
   // Approve booking
   await supabase
     .from("bookings")
     .update({ status: "approved", decided_at: nowIso, updated_at: nowIso })
     .eq("id", booking.id);
+
+  const approvedBooking = { ...booking, status: "approved" as const, decidedAt: nowIso, updatedAt: nowIso };
+  void syncBooking(approvedBooking);
 
   // Notify student
   await supabase.from("notifications").insert({
@@ -737,6 +819,16 @@ export async function approveBooking(counselorId: string, bookingId: string): Pr
     booking_id: booking.id,
     read_at: null,
     created_at: nowIso,
+  });
+
+  void syncNotification({
+    id: makeId("notif"),
+    userId: booking.studentId,
+    type: "booking_approved",
+    message: `Your slot with ${counselorId} has been approved and booked.`,
+    bookingId: booking.id,
+    readAt: null,
+    createdAt: nowIso,
   });
 
   // Decline competing requests
@@ -770,6 +862,23 @@ export async function approveBooking(counselorId: string, bookingId: string): Pr
         read_at: null,
         created_at: nowIso,
       });
+
+      void syncBooking({
+        ...otherBooking,
+        status: "declined" as const,
+        declineReason: "slot_taken",
+        decidedAt: nowIso,
+        updatedAt: nowIso,
+      });
+      void syncNotification({
+        id: makeId("notif"),
+        userId: otherBooking.studentId,
+        type: "booking_declined",
+        message: `The slot with ${slot.counselorName} was assigned to another student (slot taken).`,
+        bookingId: otherBooking.id,
+        readAt: null,
+        createdAt: nowIso,
+      });
       declinedCount++;
     }
   }
@@ -786,6 +895,19 @@ export async function approveBooking(counselorId: string, bookingId: string): Pr
     booking_id: booking.id,
     read_at: null,
     created_at: nowIso,
+  });
+
+  void syncNotification({
+    id: makeId("notif"),
+    userId: counselorId,
+    type: "booking_approved",
+    message:
+      declinedCount > 0
+        ? `Booked slot for ${booking.studentName}; ${declinedCount} competing request(s) declined.`
+        : `Booked slot for ${booking.studentName}.`,
+    bookingId: booking.id,
+    readAt: null,
+    createdAt: nowIso,
   });
 
   // Create conversation if it doesn't exist
@@ -806,6 +928,20 @@ export async function approveBooking(counselorId: string, bookingId: string): Pr
       created_at: nowIso,
       updated_at: nowIso,
     });
+
+    void syncConversation({
+      id: makeId("conv"),
+      studentId: booking.studentId,
+      studentName: booking.studentName,
+      counselorId,
+      counselorName: slot.counselorName,
+      participants: [
+        { userId: booking.studentId, lastReadAt: null },
+        { userId: counselorId, lastReadAt: nowIso },
+      ],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
   }
 
   await supabase.from("audit").insert({
@@ -817,7 +953,16 @@ export async function approveBooking(counselorId: string, bookingId: string): Pr
     at: nowIso,
   });
 
-  return { ...booking, status: "approved", decidedAt: nowIso, updatedAt: nowIso };
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: counselorId,
+    action: "booking_approved",
+    entityType: "booking",
+    entityId: booking.id,
+    at: nowIso,
+  });
+
+  return approvedBooking;
 }
 
 export async function declineBooking(
@@ -860,6 +1005,24 @@ export async function declineBooking(
     created_at: nowIso,
   });
 
+  const declinedBooking = {
+    ...booking,
+    status: "declined" as const,
+    declineReason: reason,
+    decidedAt: nowIso,
+    updatedAt: nowIso,
+  };
+  void syncBooking(declinedBooking);
+  void syncNotification({
+    id: makeId("notif"),
+    userId: booking.studentId,
+    type: "booking_declined",
+    message: `Your slot request with ${booking.counselorName} was declined.`,
+    bookingId: booking.id,
+    readAt: null,
+    createdAt: nowIso,
+  });
+
   await supabase.from("audit").insert({
     id: makeId("audit"),
     actor_id: counselorId,
@@ -869,7 +1032,16 @@ export async function declineBooking(
     at: nowIso,
   });
 
-  return { ...booking, status: "declined", declineReason: reason, decidedAt: nowIso, updatedAt: nowIso };
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: counselorId,
+    action: "booking_declined",
+    entityType: "booking",
+    entityId: booking.id,
+    at: nowIso,
+  });
+
+  return declinedBooking;
 }
 
 export async function cancelBooking(actorId: string, bookingId: string): Promise<Booking> {
@@ -956,6 +1128,18 @@ export async function cancelBooking(actorId: string, bookingId: string): Promise
     created_at: nowIso,
   });
 
+  const cancelledBooking = { ...booking, status: "cancelled" as const, updatedAt: nowIso };
+  void syncBooking(cancelledBooking);
+  void syncNotification({
+    id: crypto.randomUUID(),
+    userId: recipientId,
+    type: "booking_cancelled",
+    message: `${actor.name} cancelled the appointment scheduled for ${formatISTDateTime(booking.startsAt)}.`,
+    bookingId: booking.id,
+    readAt: null,
+    createdAt: nowIso,
+  });
+
   await supabase.from("audit").insert({
     id: makeId("audit"),
     actor_id: actorId,
@@ -965,7 +1149,16 @@ export async function cancelBooking(actorId: string, bookingId: string): Promise
     at: nowIso,
   });
 
-  return { ...booking, status: "cancelled", updatedAt: nowIso };
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: actorId,
+    action: "booking_cancelled",
+    entityType: "booking",
+    entityId: booking.id,
+    at: nowIso,
+  });
+
+  return cancelledBooking;
 }
 
 export async function listBookingsFor(userId: string): Promise<Booking[]> {
@@ -1013,6 +1206,24 @@ export async function listBookingsFor(userId: string): Promise<Booking[]> {
           read_at: null,
           created_at: nowIso,
         });
+
+        void syncBooking({
+          ...b,
+          status: "declined" as const,
+          declineReason: "expired",
+          decidedAt: nowIso,
+          updatedAt: nowIso,
+        });
+        void syncNotification({
+          id: makeId("notif"),
+          userId: b.studentId,
+          type: "booking_declined",
+          message: `Your request with ${b.counselorName} expired because the slot start time passed.`,
+          bookingId: b.id,
+          readAt: null,
+          createdAt: nowIso,
+        });
+
         b.status = "declined";
         b.declineReason = "expired";
         b.decidedAt = nowIso;
@@ -1347,7 +1558,23 @@ export async function sendMessage(
     created_at: nowIso,
   });
 
-  return toMessageFromDb(inserted as DbMessage);
+  const sentMessage = toMessageFromDb(inserted as DbMessage);
+  void syncMessage(sentMessage);
+  void syncConversation({
+    ...conversation,
+    updatedAt: nowIso,
+  });
+  void syncNotification({
+    id: makeId("notif"),
+    userId: recipientId,
+    type: "booking_requested",
+    message: `New message from ${user.name}`,
+    bookingId: null,
+    readAt: null,
+    createdAt: nowIso,
+  });
+
+  return sentMessage;
 }
 
 export async function markRead(userId: string, conversationId: string): Promise<void> {
@@ -1376,7 +1603,10 @@ export async function markRead(userId: string, conversationId: string): Promise<
     throw new ApiError("NotAuthorized", "You are not a participant in this conversation.");
   }
 
-  await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
+  const readAt = new Date().toISOString();
+  await supabase.from("conversations").update({ updated_at: readAt }).eq("id", conversationId);
+
+  void syncConversation({ ...conversation, updatedAt: readAt });
 }
 
 export interface SessionRecordInput {
@@ -1507,6 +1737,17 @@ export async function saveSessionRecord(
     at: nowIso,
   });
 
+  void syncSessionRecord(saved);
+  void syncBooking({ ...booking, status: "completed" as const, updatedAt: nowIso });
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: counselorId,
+    action: saved.id ? "session_record_created" : "session_record_updated",
+    entityType: "session_record",
+    entityId: saved.id,
+    at: nowIso,
+  });
+
   return saved;
 }
 
@@ -1551,12 +1792,23 @@ export async function softDeleteSessionRecord(
     .update({ deleted_at: nowIso, updated_at: nowIso })
     .eq("id", recordId);
 
+  void softDeleteSyncSessionRecord(recordId, nowIso);
+
   await supabase.from("audit").insert({
     id: makeId("audit"),
     actor_id: counselorId,
     action: "session_record_deleted",
     entity_type: "session_record",
     entity_id: recordId,
+    at: nowIso,
+  });
+
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: counselorId,
+    action: "session_record_deleted",
+    entityType: "session_record",
+    entityId: recordId,
     at: nowIso,
   });
 }
@@ -1659,16 +1911,28 @@ export async function uploadDocument(
     .single();
   if (insertError) throw new ApiError("Validation", insertError.message);
 
+  const insertedDoc = toDocumentFromDb(inserted as DbDocument);
+
   await supabase.from("audit").insert({
     id: makeId("audit"),
     actor_id: counselorId,
     action: "document_uploaded",
     entity_type: "document",
-    entity_id: (inserted as DbDocument).id,
+    entity_id: insertedDoc.id,
     at: nowIso,
   });
 
-  return toDocumentFromDb(inserted as DbDocument);
+  void syncDocument(insertedDoc);
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: counselorId,
+    action: "document_uploaded",
+    entityType: "document",
+    entityId: insertedDoc.id,
+    at: nowIso,
+  });
+
+  return insertedDoc;
 }
 
 export async function listDocuments(userId: string): Promise<DocumentItem[]> {
@@ -1762,13 +2026,33 @@ export async function reviewDocument(
     at: nowIso,
   });
 
-  return {
+  const reviewedDoc = {
     ...document,
     status,
     reviewerId,
     rejectReason: status === "rejected" ? reason?.trim() : undefined,
     updatedAt: nowIso,
   };
+
+  void syncDocument(reviewedDoc);
+  void syncNotification({
+    id: makeId("notif"),
+    userId: document.uploadedById,
+    type: "document_reviewed",
+    message: `Document "${document.fileName}" was marked ${status}.`,
+    readAt: null,
+    createdAt: nowIso,
+  });
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: reviewerId,
+    action: `document_${status}`,
+    entityType: "document",
+    entityId: docId,
+    at: nowIso,
+  });
+
+  return reviewedDoc;
 }
 
 export async function inviteCounselor(
@@ -1855,6 +2139,25 @@ export async function inviteCounselor(
     action: "counselor_invited",
     entity_type: "user",
     entity_id: createdUser.id,
+    at: nowIso,
+  });
+
+  void syncUser(createdUser);
+  void syncRosterEntry({
+    id: makeId("roster"),
+    counselorId: createdUser.id,
+    name: createdUser.name,
+    phone: "+91 (555) 0100",
+    onDuty: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: adminId,
+    action: "counselor_invited",
+    entityType: "user",
+    entityId: createdUser.id,
     at: nowIso,
   });
 
@@ -1959,11 +2262,23 @@ export async function setResourcePublished(
     at: nowIso,
   });
 
-  return {
+  const publishedResource = {
     ...toResourceFromDb(res as DbResource),
     published,
     updatedAt: nowIso,
   };
+
+  void syncResource(publishedResource);
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: adminId,
+    action: published ? "resource_published" : "resource_unpublished",
+    entityType: "resource",
+    entityId: resourceId,
+    at: nowIso,
+  });
+
+  return publishedResource;
 }
 
 export async function listRoster(): Promise<RosterEntry[]> {
@@ -2018,11 +2333,23 @@ export async function setRosterEntry(
     at: nowIso,
   });
 
-  return {
+  const updatedEntry = {
     ...toRosterEntryFromDb(entry as DbRosterEntry),
     onDuty,
     updatedAt: nowIso,
   };
+
+  void syncRosterEntry(updatedEntry);
+  void syncAuditEvent({
+    id: makeId("audit"),
+    actorId: adminId,
+    action: "roster_updated",
+    entityType: "roster",
+    entityId: entryId,
+    at: nowIso,
+  });
+
+  return updatedEntry;
 }
 
 export function formatPrivacyCount(count: number): string {
@@ -2206,6 +2533,8 @@ export async function markMessageRead(
   );
 
   if (error) throw new ApiError("Validation", error.message);
+
+  void syncMessageRead(messageId, userId, nowIso);
 }
 
 /**
@@ -2278,6 +2607,13 @@ export async function updateUserPresence(
   );
 
   if (error) throw new ApiError("Validation", error.message);
+
+  void syncUserPresence(
+    userId,
+    status,
+    status === "offline" ? nowIso : null,
+    nowIso
+  );
 }
 
 /**
@@ -2358,9 +2694,10 @@ export async function enqueueOutgoingMessage(
   if (!user) return;
 
   const nowIso = new Date().toISOString();
+  const queueId = makeId("msgq");
 
   const { error } = await supabase.from("message_queue").insert({
-    id: makeId("msgq"),
+    id: queueId,
     conversation_id: conversationId,
     sender_id: senderId,
     body,
@@ -2369,6 +2706,15 @@ export async function enqueueOutgoingMessage(
   });
 
   if (error) throw new ApiError("Validation", error.message);
+
+  void syncMessageQueueItem(
+    queueId,
+    conversationId,
+    senderId,
+    body,
+    nowIso,
+    false
+  );
 }
 
 /**
@@ -2607,7 +2953,10 @@ export async function upsertStudentProfile(
     throw new ApiError("Validation", error?.message || "Failed to save student profile.");
   }
 
-  return toPublicUserFromDb(row as DbUser);
+  const registeredUser = toPublicUserFromDb(row as DbUser);
+  void syncUser(registeredUser);
+
+  return registeredUser;
 }
 
 export type RealtimeConnectionStatus = "connecting" | "connected" | "disconnected";

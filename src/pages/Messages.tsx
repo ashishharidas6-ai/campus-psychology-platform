@@ -19,12 +19,10 @@ import {
 import { getCurrentUser } from "@/lib/auth";
 import { subscribeToStore } from "@/lib/store";
 import {
-  broadcastRealtimeMessage,
-  broadcastTypingStatus,
+  markMessageRead,
   subscribeToRealtimeConversations,
-  subscribeToRealtimeMessages,
-  type RealtimeConnectionStatus,
 } from "@/lib/supabaseApi";
+import { useRealtimeConversation } from "@/hooks/useRealtimeConversation";
 import { formatISTDateTime } from "@/lib/time";
 import type { MessageItem, RosterEntry, Slot } from "@/data/sampleData";
 import { toast } from "sonner";
@@ -39,8 +37,13 @@ export default function Messages() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeConnectionStatus>("connecting");
   const [partnerTypingName, setPartnerTypingName] = useState<string | null>(null);
+  const [readByPartner, setReadByPartner] = useState<Set<string>>(new Set());
+  const [partnerPresence, setPartnerPresence] = useState<{
+    userId: string;
+    userName: string;
+    status: string;
+  } | null>(null);
 
   // Available counselors & open slots for students
   const [roster, setRoster] = useState<RosterEntry[]>([]);
@@ -115,44 +118,78 @@ export default function Messages() {
     loadMessages();
   }, [loadMessages]);
 
-  useEffect(() => {
-    if (!activeConvId || !user.id) return;
-    setPartnerTypingName(null);
-    const unsub = subscribeToRealtimeMessages(
-      activeConvId,
-      (incoming) => {
-        setMsgList((prev) => {
-          if (prev.some((m) => m.id === incoming.id)) return prev;
-          return [...prev, incoming];
-        });
-        if (incoming.senderId !== user.id) {
-          setPartnerTypingName(null);
-          void markRead(user.id, activeConvId);
-        }
-      },
-      setRealtimeStatus,
-      (typing) => {
-        if (typing.userId === user.id) return;
-        if (partnerTypingTimeoutRef.current) {
-          window.clearTimeout(partnerTypingTimeoutRef.current);
-        }
-        if (typing.isTyping) {
-          setPartnerTypingName(typing.userName);
-          partnerTypingTimeoutRef.current = window.setTimeout(() => {
-            setPartnerTypingName(null);
-          }, 3000);
-        } else {
-          setPartnerTypingName(null);
-        }
+  const {
+    status: realtimeStatus,
+    broadcastMessage,
+    broadcastTyping,
+    broadcastRead,
+  } = useRealtimeConversation({
+    conversationId: activeConvId ?? "",
+    userId: user.id,
+    userName: user.name,
+    onNewMessage: (incoming) => {
+      setMsgList((prev) => {
+        if (prev.some((m) => m.id === incoming.id)) return prev;
+        return [...prev, incoming];
+      });
+      if (incoming.senderId !== user.id) {
+        setPartnerTypingName(null);
+        void markRead(user.id, activeConvId!);
       }
-    );
-    return () => {
+    },
+    onReadReceipt: (receipt) => {
+      if (receipt.userId !== user.id) {
+        setReadByPartner((prev) => {
+          const next = new Set(prev);
+          next.add(receipt.messageId);
+          return next;
+        });
+      }
+    },
+    onTyping: (typing) => {
+      if (typing.userId === user.id) return;
       if (partnerTypingTimeoutRef.current) {
         window.clearTimeout(partnerTypingTimeoutRef.current);
       }
-      unsub();
-    };
-  }, [activeConvId, user.id]);
+      if (typing.isTyping) {
+        setPartnerTypingName(typing.userName);
+        partnerTypingTimeoutRef.current = window.setTimeout(() => {
+          setPartnerTypingName(null);
+        }, 3000);
+      } else {
+        setPartnerTypingName(null);
+      }
+    },
+    onPresence: (presence) => {
+      if (presence.userId !== user.id) {
+        setPartnerPresence(presence);
+      }
+    },
+  });
+
+  // Broadcast read receipts for unread messages from the partner when conversation opens
+  useEffect(() => {
+    if (!activeConvId || !user.id || msgList.length === 0) return;
+
+    const unreadFromPartner = msgList.filter(
+      (m) => m.senderId !== user.id && !readByPartner.has(m.id)
+    );
+
+    if (unreadFromPartner.length > 0) {
+      const markAndBroadcast = async () => {
+        for (const msg of unreadFromPartner) {
+          await markMessageRead(msg.id, user.id);
+          void broadcastRead(msg.id);
+        }
+        setReadByPartner((prev) => {
+          const next = new Set(prev);
+          unreadFromPartner.forEach((m) => next.add(m.id));
+          return next;
+        });
+      };
+      void markAndBroadcast();
+    }
+  }, [activeConvId, user.id, msgList, readByPartner, broadcastRead]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -173,19 +210,19 @@ export default function Messages() {
     if (value.trim().length > 0) {
       if (now - lastTypingSentAtRef.current > 1500) {
         lastTypingSentAtRef.current = now;
-        void broadcastTypingStatus(activeConvId, user.id, user.name, true).catch(() => {});
+        void broadcastTyping(true);
       }
       if (stopTypingTimeoutRef.current) {
         window.clearTimeout(stopTypingTimeoutRef.current);
       }
       stopTypingTimeoutRef.current = window.setTimeout(() => {
-        void broadcastTypingStatus(activeConvId, user.id, user.name, false).catch(() => {});
+        void broadcastTyping(false);
       }, 2000);
     } else {
       if (stopTypingTimeoutRef.current) {
         window.clearTimeout(stopTypingTimeoutRef.current);
       }
-      void broadcastTypingStatus(activeConvId, user.id, user.name, false).catch(() => {});
+      void broadcastTyping(false);
     }
   };
 
@@ -199,12 +236,12 @@ export default function Messages() {
     if (stopTypingTimeoutRef.current) {
       window.clearTimeout(stopTypingTimeoutRef.current);
     }
-    void broadcastTypingStatus(activeConv.id, user.id, user.name, false).catch(() => {});
+    void broadcastTyping(false);
 
     try {
       const newMsg = await sendMessage(user.id, activeConv.id, text);
       setMsgList((prev) => (prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]));
-      void broadcastRealtimeMessage(activeConv.id, newMsg).catch(() => {});
+      void broadcastMessage(newMsg);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to send message");
       setInput(text);
@@ -309,24 +346,58 @@ export default function Messages() {
                         </p>
                       </div>
                     </div>
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border",
-                        realtimeStatus === "connected"
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-slate-100 text-slate-600 border-slate-200"
-                      )}
-                    >
+                    <div className="flex items-center gap-3">
                       <span
                         className={cn(
-                          "w-2 h-2 rounded-full",
-                          realtimeStatus === "connected"
-                            ? "bg-emerald-500 animate-pulse"
-                            : "bg-slate-400"
+                          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border",
+                          partnerPresence?.status === "online"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : partnerPresence?.status === "away"
+                              ? "bg-amber-50 text-amber-700 border-amber-200"
+                              : "bg-slate-100 text-slate-600 border-slate-200"
                         )}
-                      />
-                      {realtimeStatus === "connected" ? "Live" : "Connecting"}
-                    </span>
+                      >
+                        <span
+                          className={cn(
+                            "w-2 h-2 rounded-full animate-pulse",
+                            partnerPresence?.status === "online"
+                              ? "bg-emerald-500"
+                              : partnerPresence?.status === "away"
+                                ? "bg-amber-500"
+                                : "bg-slate-400"
+                          )}
+                        />
+                        {partnerPresence
+                          ? `${partnerPresence.userName} (${
+                              partnerPresence.status === "online"
+                                ? "Online"
+                                : partnerPresence.status === "away"
+                                  ? "Away"
+                                  : "Offline"
+                            })`
+                          : realtimeStatus === "connected"
+                            ? "Live"
+                            : "Connecting"}
+                      </span>
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border",
+                          realtimeStatus === "connected"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-slate-100 text-slate-600 border-slate-200"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "w-2 h-2 rounded-full",
+                            realtimeStatus === "connected"
+                              ? "bg-emerald-500 animate-pulse"
+                              : "bg-slate-400"
+                          )}
+                        />
+                        {realtimeStatus === "connected" ? "Connected" : "Connecting"}
+                      </span>
+                    </div>
                   </div>
                 </CardHeader>
 
@@ -343,6 +414,11 @@ export default function Messages() {
                         timestamp={formatISTDateTime(msg.sentAt)}
                         isSender={msg.senderId === user.id}
                         senderName={msg.senderName}
+                        read={
+                          msg.senderId === user.id
+                            ? readByPartner.has(msg.id)
+                            : true
+                        }
                       />
                     ))
                   )}
