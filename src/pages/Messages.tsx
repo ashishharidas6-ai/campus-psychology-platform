@@ -4,7 +4,7 @@ import { Send, User, AlertTriangle, Users, CalendarPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { MessageBubble } from "@/components/MessageBubble";
+import { MessageBubble, type MessageStatus } from "@/components/MessageBubble";
 import { EmptyState } from "@/components/EmptyState";
 import {
   getMessages,
@@ -39,6 +39,9 @@ export default function Messages() {
   const [loading, setLoading] = useState(true);
   const [partnerTypingName, setPartnerTypingName] = useState<string | null>(null);
   const [readByPartner, setReadByPartner] = useState<Set<string>>(new Set());
+  const [deliveryStatus, setDeliveryStatus] = useState<
+    Record<string, MessageStatus>
+  >({});
   const [partnerPresence, setPartnerPresence] = useState<{
     userId: string;
     userName: string;
@@ -122,6 +125,7 @@ export default function Messages() {
     status: realtimeStatus,
     broadcastMessage,
     broadcastTyping,
+    broadcastDelivered,
     broadcastRead,
   } = useRealtimeConversation({
     conversationId: activeConvId ?? "",
@@ -135,6 +139,16 @@ export default function Messages() {
       if (incoming.senderId !== user.id) {
         setPartnerTypingName(null);
         void markRead(user.id, activeConvId!);
+        // Acknowledge delivery of partner's message to the sender
+        void broadcastDelivered(incoming.id);
+      }
+    },
+    onDelivered: (receipt) => {
+      if (receipt.userId !== user.id) {
+        setDeliveryStatus((prev) => ({
+          ...prev,
+          [receipt.messageId]: "delivered",
+        }));
       }
     },
     onReadReceipt: (receipt) => {
@@ -144,6 +158,10 @@ export default function Messages() {
           next.add(receipt.messageId);
           return next;
         });
+        setDeliveryStatus((prev) => ({
+          ...prev,
+          [receipt.messageId]: "read",
+        }));
       }
     },
     onTyping: (typing) => {
@@ -238,11 +256,19 @@ export default function Messages() {
     }
     void broadcastTyping(false);
 
-    try {
-      const newMsg = await sendMessage(user.id, activeConv.id, text);
-      setMsgList((prev) => (prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]));
-      void broadcastMessage(newMsg);
-    } catch (err) {
+    const tempId = `sending-${Date.now()}`;
+      setDeliveryStatus((prev) => ({ ...prev, [tempId]: "sending" }));
+      try {
+        const newMsg = await sendMessage(user.id, activeConv.id, text);
+        setMsgList((prev) => (prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]));
+        setDeliveryStatus((prev) => {
+          const next = { ...prev };
+          delete next[tempId];
+          next[newMsg.id] = "sent";
+          return next;
+        });
+        void broadcastMessage(newMsg);
+      } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to send message");
       setInput(text);
     } finally {
@@ -414,10 +440,10 @@ export default function Messages() {
                         timestamp={formatISTDateTime(msg.sentAt)}
                         isSender={msg.senderId === user.id}
                         senderName={msg.senderName}
-                        read={
+                        status={
                           msg.senderId === user.id
-                            ? readByPartner.has(msg.id)
-                            : true
+                            ? deliveryStatus[msg.id] ?? "sent"
+                            : undefined
                         }
                       />
                     ))

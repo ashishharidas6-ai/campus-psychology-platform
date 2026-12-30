@@ -14,6 +14,7 @@ interface UseRealtimeConversationProps {
   userId: string;
   userName: string;
   onNewMessage: (message: MessageItem) => void;
+  onDelivered?: (receipt: { messageId: string; userId: string }) => void;
   onReadReceipt?: (receipt: {
     messageId: string;
     userId: string;
@@ -33,6 +34,7 @@ export function useRealtimeConversation({
   userId,
   userName,
   onNewMessage,
+  onDelivered,
   onReadReceipt,
   onTyping,
   onPresence,
@@ -69,6 +71,19 @@ export function useRealtimeConversation({
       }
     },
     [conversationId, userId, userName]
+  );
+
+  const broadcastDelivered = useCallback(
+    (messageId: string) => {
+      if (channelRef.current) {
+        void channelRef.current.send({
+          type: "broadcast",
+          event: "delivered",
+          payload: { messageId, userId },
+        });
+      }
+    },
+    [conversationId, userId]
   );
 
   const broadcastRead = useCallback(
@@ -116,6 +131,11 @@ export function useRealtimeConversation({
       .on("broadcast", { event: "typing" }, ({ payload }) => {
         if (payload && typeof payload === "object" && "userId" in payload) {
           onTyping?.(payload as TypingPayload);
+        }
+      })
+      .on("broadcast", { event: "delivered" }, ({ payload }) => {
+        if (payload && typeof payload === "object" && "messageId" in payload) {
+          onDelivered?.(payload as { messageId: string; userId: string });
         }
       })
       .on("broadcast", { event: "read_receipt" }, ({ payload }) => {
@@ -167,12 +187,22 @@ export function useRealtimeConversation({
       channelRef.current = null;
       setStatus("disconnected");
     };
-  }, [conversationId, userId, userName, onNewMessage, onReadReceipt, onTyping, onPresence]);
+  }, [
+    conversationId,
+    userId,
+    userName,
+    onNewMessage,
+    onDelivered,
+    onReadReceipt,
+    onTyping,
+    onPresence,
+  ]);
 
   return {
     status,
     broadcastMessage,
     broadcastTyping,
+    broadcastDelivered,
     broadcastRead,
   };
 }
