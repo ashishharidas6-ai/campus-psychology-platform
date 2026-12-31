@@ -205,7 +205,9 @@ export function signOut(): void {
     window.sessionStorage.removeItem(PENDING_GOOGLE_KEY);
     window.sessionStorage.removeItem(OTP_STORAGE_KEY);
   }
-  void supabase.auth.signOut();
+  void supabase.auth.signOut().catch(() => {
+    // Supabase sign-out unavailable; local session is already cleared.
+  });
 }
 
 export function isAllowedCampusEmail(email: string): boolean {
@@ -234,16 +236,22 @@ export function getPendingGoogleProfile(): PendingGoogleProfile | null {
 
 export async function signInWithGoogle(): Promise<void> {
   const redirectTo = new URL("/auth/callback", window.location.origin).href;
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
-    options: {
-      redirectTo,
-      queryParams: {
-        hd: ALLOWED_CAMPUS_DOMAIN,
-        prompt: "select_account",
+  let error: { message?: string } | null = null;
+  try {
+    const result = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo,
+        queryParams: {
+          hd: ALLOWED_CAMPUS_DOMAIN,
+          prompt: "select_account",
+        },
       },
-    },
-  });
+    });
+    error = result.error;
+  } catch (err) {
+    error = err instanceof Error ? { message: err.message } : { message: "Unknown error" };
+  }
 
   if (error) {
     throw new AuthError("Validation", error.message || "Failed to start Google sign-in.");
@@ -255,19 +263,29 @@ export async function handleGoogleAuthCallback(): Promise<{
   user?: PublicUser;
   profile?: PendingGoogleProfile;
 }> {
-  const { data: sessionData, error } = await supabase.auth.getSession();
-  if (error) {
-    throw new AuthError("Validation", error.message);
+  let sessionData: { session: { user: { id?: string; email?: string; user_metadata?: Record<string, unknown> } | null } | null } | null = null;
+  let getSessionError: { message?: string } | null = null;
+  try {
+    const result = await supabase.auth.getSession();
+    sessionData = result.data ?? null;
+    getSessionError = result.error;
+  } catch (err) {
+    getSessionError = err instanceof Error ? { message: err.message } : { message: "Unknown error" };
+  }
+  if (getSessionError) {
+    throw new AuthError("Validation", getSessionError.message);
   }
 
-  const authUser = sessionData.session?.user;
+  const authUser = sessionData?.session?.user;
   if (!authUser || !authUser.email) {
     throw new AuthError("Validation", "No Google account session found. Please try signing in again.");
   }
 
   const email = authUser.email.trim().toLowerCase();
   if (!isAllowedCampusEmail(email)) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut().catch(() => {
+      // Supabase sign-out unavailable; proceed to throw auth error.
+    });
     throw new AuthError(
       "NotAuthorized",
       `Only @${ALLOWED_CAMPUS_DOMAIN} email addresses are allowed. Signed out of ${email}.`
@@ -282,7 +300,7 @@ export async function handleGoogleAuthCallback(): Promise<{
   }
 
   // Extract details from Google account metadata
-  const meta = authUser.user_metadata || {};
+  const meta = (authUser.user_metadata || {}) as Record<string, string | undefined>;
   const fullName: string = (meta.full_name || meta.name || "").trim();
   const parts = fullName ? fullName.split(/\s+/) : [];
   const firstname: string = meta.given_name || parts[0] || email.split("@")[0];
