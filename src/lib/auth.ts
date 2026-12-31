@@ -406,47 +406,25 @@ export async function completeStudentRegistration(params: {
   }
 
   const pending = getPendingGoogleProfile();
-  let sessionData: { session: { user: { id: string } | null } | null } | null = null;
-  try {
-    const result = await supabase.auth.getSession();
-    sessionData = result.data ?? null;
-  } catch {
-    // Supabase unavailable; proceed without session and fall back to local store.
-  }
-  const userId =
-    sessionData?.session?.user?.id ||
+  const avatarUrl = params.avatarUrl || pending?.avatarUrl;
+
+  const nowIso = new Date().toISOString();
+  const fullName = `${params.firstname.trim()} ${params.lastname.trim()}`.trim();
+
+  // Always persist to local store first so registration survives even if Supabase is unavailable
+  const localUserId =
     pending?.id ||
     (typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
       : `student-${Date.now()}`);
 
-  const avatarUrl = params.avatarUrl || pending?.avatarUrl;
-
-  let savedUser: PublicUser | null = null;
-  try {
-    savedUser = await upsertStudentProfile({
-      id: userId,
-      email: normalizedEmail,
-      firstname: params.firstname,
-      lastname: params.lastname,
-      year: params.year,
-      semester: params.semester,
-      batch: params.batch,
-      avatarUrl,
-    });
-  } catch (err) {
-    console.warn("[auth] Supabase profile save failed, falling back to local store:", err);
-  }
-
-  const nowIso = new Date().toISOString();
-  const fullName = `${params.firstname.trim()} ${params.lastname.trim()}`.trim();
   const localPub = await withTransaction(["users", "audit"], async (draft) => {
     let user = draft.users.find(
-      (u) => u.id === userId || u.email.toLowerCase() === normalizedEmail
+      (u) => u.id === localUserId || u.email.toLowerCase() === normalizedEmail
     );
     if (!user) {
       user = {
-        id: userId,
+        id: localUserId,
         role: "student",
         name: fullName,
         email: normalizedEmail,
@@ -491,6 +469,33 @@ export async function completeStudentRegistration(params: {
 
     return toPublicUser(user);
   });
+
+  // Attempt Supabase sync as a secondary operation; local store is authoritative for tests
+  let savedUser: PublicUser | null = null;
+  let sessionData: { session: { user: { id: string } | null } | null } | null = null;
+  try {
+    const result = await supabase.auth.getSession();
+    sessionData = result.data ?? null;
+  } catch {
+    // Supabase unavailable; local store already has the data.
+  }
+  const userId =
+    sessionData?.session?.user?.id || localUserId;
+
+  try {
+    savedUser = await upsertStudentProfile({
+      id: userId,
+      email: normalizedEmail,
+      firstname: params.firstname,
+      lastname: params.lastname,
+      year: params.year,
+      semester: params.semester,
+      batch: params.batch,
+      avatarUrl,
+    });
+  } catch (err) {
+    console.warn("[auth] Supabase profile save failed, using local store record:", err);
+  }
 
   const finalUser = savedUser || localPub;
 

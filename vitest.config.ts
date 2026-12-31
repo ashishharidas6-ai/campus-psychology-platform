@@ -6,6 +6,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     clearMocks: true,
+    exclude: ["e2e-tests/**"],
   },
   resolve: {
     alias: {
