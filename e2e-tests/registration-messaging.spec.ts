@@ -79,6 +79,6 @@ test("student can message a counselor without an active booking", async ({ page 
   await messageInput.fill("Hello, I'd like to talk without a booking.");
   await messageInput.press("Enter");
 
-  // Verify the message appears in the chat
-  await expect(page.getByText("Hello, I'd like to talk without a booking.")).toBeVisible();
+  // Verify the message appears in the chat (last match is the message bubble)
+  await expect(page.getByText("Hello, I'd like to talk without a booking.").last()).toBeVisible();
 });
