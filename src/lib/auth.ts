@@ -388,9 +388,15 @@ export async function completeStudentRegistration(params: {
   }
 
   const pending = getPendingGoogleProfile();
-  const { data: sessionData } = await supabase.auth.getSession();
+  let sessionData: { session: { user: { id: string } | null } | null } | null = null;
+  try {
+    const result = await supabase.auth.getSession();
+    sessionData = result.data ?? null;
+  } catch {
+    // Supabase unavailable; proceed without session and fall back to local store.
+  }
   const userId =
-    sessionData.session?.user?.id ||
+    sessionData?.session?.user?.id ||
     pending?.id ||
     (typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
