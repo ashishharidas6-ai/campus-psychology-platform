@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { AuthError, changePassword, getSession, signIn, signOut } from "@/lib/auth";
+import {
+  AuthError,
+  changePassword,
+  completeStudentRegistration,
+  getSession,
+  signIn,
+  signOut,
+} from "@/lib/auth";
 import { generateSalt, hashPassword, verifyPassword } from "@/lib/crypto";
 import { readCollection, resetDemoStore } from "@/lib/store";
 
@@ -68,5 +75,69 @@ describe("authentication, PBKDF2 hashing, and lockout", () => {
     );
     const updatedUser = await signIn("student@springfield.edu", "NewStrongPass99!");
     expect(updatedUser.id).toBe(user.id);
+  });
+});
+
+describe("completeStudentRegistration", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    await resetDemoStore();
+  });
+
+  it("persists to local store when Supabase fails and saves the session", async () => {
+    const user = await completeStudentRegistration({
+      email: "newstudent@tkmce.ac.in",
+      firstname: "New",
+      lastname: "Student",
+      year: 2,
+      semester: 3,
+      batch: "CSE-A",
+    });
+
+    expect(user.email).toBe("newstudent@tkmce.ac.in");
+    expect(user.role).toBe("student");
+    expect(user.registrationCompleted).toBe(true);
+    expect(user.name).toBe("New Student");
+
+    // Session is saved after successful registration
+    const session = getSession();
+    expect(session?.id).toBe(user.id);
+    expect(session?.email).toBe("newstudent@tkmce.ac.in");
+
+    // Newly registered user is findable via local store
+    const users = await readCollection("users");
+    const registered = users.find((u) => u.email === "newstudent@tkmce.ac.in");
+    expect(registered).toBeDefined();
+    expect(registered?.registrationCompleted).toBe(true);
+    expect(registered?.role).toBe("student");
+  });
+
+  it("re-registering an existing email updates the local store record", async () => {
+    await completeStudentRegistration({
+      email: "existing@tkmce.ac.in",
+      firstname: "First",
+      lastname: "Last",
+      year: 1,
+      semester: 1,
+      batch: "ECE-B",
+    });
+
+    const updated = await completeStudentRegistration({
+      email: "existing@tkmce.ac.in",
+      firstname: "Updated",
+      lastname: "Name",
+      year: 3,
+      semester: 5,
+      batch: "CSE-A",
+    });
+
+    expect(updated.firstname).toBe("Updated");
+    expect(updated.year).toBe(3);
+
+    const users = await readCollection("users");
+    const matches = users.filter((u) => u.email === "existing@tkmce.ac.in");
+    expect(matches).toHaveLength(1);
+    expect(matches[0]?.firstname).toBe("Updated");
   });
 });

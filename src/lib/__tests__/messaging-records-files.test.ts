@@ -19,7 +19,7 @@ describe("messaging, session records, and PDF signature validation", () => {
     await resetDemoStore();
   });
 
-  it("tracks unread counts, marks conversations read, and blocks sends when booking is cancelled", async () => {
+  it("tracks unread counts, marks conversations read, and allows sends without an active booking", async () => {
     // Counselor sends a message in conv-1
     await sendMessage("user-2", "conv-1", "Hello, please review the pre-session checklist.");
 
@@ -37,12 +37,12 @@ describe("messaging, session records, and PDF signature validation", () => {
     // Cancel booking-1 (the only active booking between user-1 and user-2)
     await cancelBooking("user-1", "booking-1");
 
+    // Messaging is no longer gated on booking status
     studentConvs = await listConversations("user-1");
-    expect(studentConvs[0].canSend).toBe(false);
+    expect(studentConvs[0].canSend).toBe(true);
 
-    await expect(sendMessage("user-1", "conv-1", "Are we still on?")).rejects.toMatchObject({
-      code: "Conflict",
-    });
+    const newMsg = await sendMessage("user-1", "conv-1", "Are we still on?");
+    expect(newMsg.body).toBe("Are we still on?");
   });
 
   it("creates 1 session record per booking, marks booking completed, and supports soft-delete with audit", async () => {

@@ -1223,7 +1223,6 @@ export async function listConversations(userId: string): Promise<ConversationVie
   const user = requireRole(users, userId, ["student", "counselor"]);
   const localConversations = await readCollection("conversations");
   const localMessages = await readCollection("messages");
-  const localBookings = await readCollection("bookings");
 
   const mergedConvMap = new Map<string, Conversation>();
   for (const c of localConversations) {
@@ -1288,7 +1287,6 @@ export async function listConversations(userId: string): Promise<ConversationVie
 
   const mine = Array.from(mergedConvMap.values());
   const messages = Array.from(mergedMsgMap.values());
-  const bookings = localBookings;
 
   return mine.map((conv) => {
     const participant = conv.participants.find((p) => p.userId === user.id);
@@ -1301,20 +1299,10 @@ export async function listConversations(userId: string): Promise<ConversationVie
         new Date(m.sentAt).getTime() > lastReadMs
     ).length;
 
-    const pairBookings = bookings.filter(
-      (b) => b.studentId === conv.studentId && b.counselorId === conv.counselorId
-    );
-    const hasActiveOrCompleted = pairBookings.some(
-      (b) => b.status === "approved" || b.status === "completed"
-    );
-
     return {
       ...conv,
       unreadCount,
-      canSend: hasActiveOrCompleted,
-      blockReason: hasActiveOrCompleted
-        ? undefined
-        : "Messaging is disabled because the associated booking was cancelled.",
+      canSend: true,
     };
   });
 }
@@ -1428,25 +1416,12 @@ export async function sendMessage(
     }
   }
 
-  const sentMessage = await withTransaction(["users", "conversations", "bookings", "messages", "notifications"], (draft) => {
+  const sentMessage = await withTransaction(["users", "conversations", "messages", "notifications"], (draft) => {
     const user = requireRole(draft.users, userId, ["student", "counselor"]);
     const conv = draft.conversations.find((c) => c.id === conversationId);
     if (!conv) throw new ApiError("NotFound", "Conversation not found.");
     if (conv.studentId !== userId && conv.counselorId !== userId) {
       throw new ApiError("NotAuthorized", "You are not a participant in this conversation.");
-    }
-
-    const hasActiveOrCompleted = draft.bookings.some(
-      (b) =>
-        b.studentId === conv.studentId &&
-        b.counselorId === conv.counselorId &&
-        (b.status === "approved" || b.status === "completed")
-    );
-    if (!hasActiveOrCompleted) {
-      throw new ApiError(
-        "Conflict",
-        "Cannot send messages because the associated booking was cancelled."
-      );
     }
 
     const nowIso = new Date().toISOString();

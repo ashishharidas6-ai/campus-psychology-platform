@@ -1399,10 +1399,8 @@ export async function listConversations(userId: string): Promise<ConversationVie
   if (!conversations) return [];
 
   const { data: messages } = await supabase.from("messages").select("*");
-  const { data: bookings } = await supabase.from("bookings").select("*");
 
   const allMessages = messages ? messages.map((m) => toMessageFromDb(m as DbMessage)) : [];
-  const allBookings = bookings ? bookings.map((b) => toBookingFromDb(b as DbBooking)) : [];
 
   return conversations.map((conv) => {
     const conversation = toConversationFromDb(conv as DbConversation);
@@ -1415,20 +1413,10 @@ export async function listConversations(userId: string): Promise<ConversationVie
         new Date(m.sentAt).getTime() > lastReadMs
     ).length;
 
-    const pairBookings = allBookings.filter(
-      (b) => b.studentId === conversation.studentId && b.counselorId === conversation.counselorId
-    );
-    const hasActiveOrCompleted = pairBookings.some(
-      (b) => b.status === "approved" || b.status === "completed"
-    );
-
     return {
       ...conversation,
       unreadCount,
-      canSend: hasActiveOrCompleted,
-      blockReason: hasActiveOrCompleted
-        ? undefined
-        : "Messaging is disabled because the associated booking was cancelled.",
+      canSend: true,
     };
   });
 }
@@ -1507,23 +1495,6 @@ export async function sendMessage(
   const conversation = toConversationFromDb(conv as DbConversation);
   if (conversation.studentId !== userId && conversation.counselorId !== userId) {
     throw new ApiError("NotAuthorized", "You are not a participant in this conversation.");
-  }
-
-  const { data: bookings } = await supabase
-    .from("bookings")
-    .select("*")
-    .eq("student_id", conversation.studentId)
-    .eq("counselor_id", conversation.counselorId);
-
-  const hasActiveOrCompleted = bookings?.some(
-    (b) => (b.status === "approved" || b.status === "completed")
-  );
-
-  if (!hasActiveOrCompleted) {
-    throw new ApiError(
-      "Conflict",
-      "Cannot send messages because the associated booking was cancelled."
-    );
   }
 
   const nowIso = new Date().toISOString();

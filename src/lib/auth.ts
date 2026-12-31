@@ -415,72 +415,73 @@ export async function completeStudentRegistration(params: {
   }
 
   if (!savedUser) {
+    // Fall back to local store when Supabase is unavailable
+    const nowIso = new Date().toISOString();
+    const fullName = `${params.firstname.trim()} ${params.lastname.trim()}`.trim();
+    savedUser = await withTransaction(["users", "audit"], async (draft) => {
+      let user = draft.users.find(
+        (u) => u.id === userId || u.email.toLowerCase() === normalizedEmail
+      );
+      if (!user) {
+        user = {
+          id: userId,
+          role: "student",
+          name: fullName,
+          email: normalizedEmail,
+          department: `Batch ${params.batch.trim()} • Year ${params.year}`,
+          firstname: params.firstname.trim(),
+          lastname: params.lastname.trim(),
+          year: params.year,
+          semester: params.semester,
+          batch: params.batch.trim(),
+          registrationCompleted: true,
+          avatarUrl,
+          passwordHash: "",
+          salt: "",
+          mustChangePassword: false,
+          failedAttempts: 0,
+          lockedUntil: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        draft.users.push(user);
+      } else {
+        user.name = fullName;
+        user.firstname = params.firstname.trim();
+        user.lastname = params.lastname.trim();
+        user.year = params.year;
+        user.semester = params.semester;
+        user.batch = params.batch.trim();
+        user.department = `Batch ${params.batch.trim()} • Year ${params.year}`;
+        user.registrationCompleted = true;
+        user.avatarUrl = avatarUrl;
+        user.updatedAt = nowIso;
+      }
+
+      draft.audit.push({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        actorId: user.id,
+        action: "student_registered",
+        entityType: "user",
+        entityId: user.id,
+        at: nowIso,
+      });
+
+      return toPublicUser(user);
+    });
+  }
+
+  if (!savedUser) {
     throw new Error(
-      "Failed to save student profile to Supabase database. Please check your network connection or RLS permissions."
+      "Failed to save student profile to both Supabase and local store."
     );
   }
 
-  // Also sync into local store so local-store-backed views stay consistent
-  const nowIso = new Date().toISOString();
-  const fullName = `${params.firstname.trim()} ${params.lastname.trim()}`.trim();
-  const localPub = await withTransaction(["users", "audit"], async (draft) => {
-    let user = draft.users.find(
-      (u) => u.id === userId || u.email.toLowerCase() === normalizedEmail
-    );
-    if (!user) {
-      user = {
-        id: userId,
-        role: "student",
-        name: fullName,
-        email: normalizedEmail,
-        department: `Batch ${params.batch.trim()} • Year ${params.year}`,
-        firstname: params.firstname.trim(),
-        lastname: params.lastname.trim(),
-        year: params.year,
-        semester: params.semester,
-        batch: params.batch.trim(),
-        registrationCompleted: true,
-        avatarUrl,
-        passwordHash: "",
-        salt: "",
-        mustChangePassword: false,
-        failedAttempts: 0,
-        lockedUntil: null,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-      draft.users.push(user);
-    } else {
-      user.name = fullName;
-      user.firstname = params.firstname.trim();
-      user.lastname = params.lastname.trim();
-      user.year = params.year;
-      user.semester = params.semester;
-      user.batch = params.batch.trim();
-      user.department = `Batch ${params.batch.trim()} • Year ${params.year}`;
-      user.registrationCompleted = true;
-      user.avatarUrl = avatarUrl;
-      user.updatedAt = nowIso;
-    }
-
-    draft.audit.push({
-      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      actorId: user.id,
-      action: "student_registered",
-      entityType: "user",
-      entityId: user.id,
-      at: nowIso,
-    });
-
-    return toPublicUser(user);
-  });
-
-  const finalUser = savedUser || localPub;
-  saveSession(finalUser);
+  saveSession(savedUser);
   if (typeof window !== "undefined" && window.sessionStorage) {
     window.sessionStorage.removeItem(PENDING_GOOGLE_KEY);
   }
-  return finalUser;
+  return savedUser;
 }
 
 export async function updateStudentProfile(params: {
