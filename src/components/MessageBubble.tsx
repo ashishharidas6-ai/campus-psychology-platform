@@ -29,8 +29,8 @@ export function MessageBubble({
         className={cn(
           "rounded-2xl px-4 py-3 text-sm shadow-sm",
           isSender
-            ? "bg-teal-700 text-white rounded-br-none"
-            : "bg-[#EEF5F4] text-[#1B2F3A] border border-[#D4E4E1] rounded-bl-none"
+            ? "bg-teal-700 text-white rounded-br-none dark:bg-teal-600 dark:text-white"
+            : "bg-[#EEF5F4] text-[#1B2F3A] border border-[#D4E4E1] rounded-bl-none dark:bg-gray-800 dark:text-gray-100 dark:border-gray-700"
         )}
       >
         <p className="leading-relaxed whitespace-pre-wrap">{text}</p>

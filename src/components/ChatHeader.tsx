@@ -8,7 +8,12 @@ interface ChatHeaderProps {
 
 export function ChatHeader({ partnerName, onBack }: ChatHeaderProps) {
   return (
-    <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-[#D4E4E1] bg-[#EEF5F4]/40">
+    <div
+      className={cn(
+        "flex items-center justify-between gap-3 px-4 py-3.5 border-b border-[var(--bger)] bg-[var(--bg)]/40",
+        "dark:border-gray-700 dark:bg-gray-900/40"
+      )}
+    >
       {onBack && (
         <button
           onClick={onBack}
@@ -18,7 +23,7 @@ export function ChatHeader({ partnerName, onBack }: ChatHeaderProps) {
           <span className="text-sm font-medium">Back</span>
         </button>
       )}
-      <h2 className="text-base font-semibold text-[#1B2F3A]">{partnerName}</h2>
+      <h2 className="text-base font-semibold text-[var(--partner-color)]">{partnerName}</h2>
       <div className="flex-1" />
     </div>
   );

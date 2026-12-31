@@ -49,8 +49,8 @@ export function ChatView({
   return (
     <div
       className={cn(
-        "flex flex-col h-full bg-white",
-        fullscreen ? "" : "border-l border-[#D4E4E1]"
+        "flex flex-col h-full",
+        fullscreen ? "bg-white dark:bg-black" : "bg-white dark:bg-gray-900 border-l border-[var(--bger)]"
       )}
     >
       <ChatHeader partnerName={partnerName} onBack={onBack} />
@@ -79,7 +79,7 @@ export function ChatView({
         )}
       </div>
 
-      <div className="p-4 border-t border-[#D4E4E1] bg-white">
+      <div className="p-4 border-t dark:border-gray-700 bg-white dark:bg-gray-900">
         {!activeConv?.canSend ? (
           <p className="text-xs text-rose-700 text-center py-2 font-medium">
             {activeConv.blockReason ?? "Messaging is disabled."}
@@ -90,7 +90,7 @@ export function ChatView({
               value={input}
               onChange={(e) => onInputChange(e.target.value)}
               placeholder="Type a message..."
-              className="bg-[#EEF5F4]/50 border-[#D4E4E1] rounded-xl flex-1"
+              className="bg-[var(--input-bg)] rounded-xl flex-1 placeholder-white/40 focus-outline"
             />
             <Button
               type="submit"
