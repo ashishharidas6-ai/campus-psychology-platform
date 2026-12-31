@@ -2928,20 +2928,31 @@ export async function upsertStudentProfile(
 ): Promise<PublicUser> {
   const normalizedEmail = payload.email.trim().toLowerCase();
 
-  const { data, error } = await supabase.rpc("upsert_student_registration", {
-    p_id: payload.id,
-    p_email: normalizedEmail,
-    p_firstname: payload.firstname.trim(),
-    p_lastname: payload.lastname.trim(),
-    p_year: payload.year,
-    p_semester: payload.semester,
-    p_batch: payload.batch.trim(),
-    p_avatar_url: payload.avatarUrl ?? null,
-  });
+  let rpcData: unknown;
+  let rpcError: { message: string } | null = null;
+  try {
+    const result = await supabase.rpc("upsert_student_registration", {
+      p_id: payload.id,
+      p_email: normalizedEmail,
+      p_firstname: payload.firstname.trim(),
+      p_lastname: payload.lastname.trim(),
+      p_year: payload.year,
+      p_semester: payload.semester,
+      p_batch: payload.batch.trim(),
+      p_avatar_url: payload.avatarUrl ?? null,
+    });
+    rpcData = result.data;
+    rpcError = result.error;
+  } catch (err) {
+    throw new ApiError(
+      "Validation",
+      err instanceof Error ? err.message : "Failed to save student profile."
+    );
+  }
 
-  const row = Array.isArray(data) ? data[0] : data;
-  if (error || !row) {
-    throw new ApiError("Validation", error?.message || "Failed to save student profile.");
+  const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+  if (rpcError || !row) {
+    throw new ApiError("Validation", rpcError?.message || "Failed to save student profile.");
   }
 
   const registeredUser = toPublicUserFromDb(row as DbUser);
