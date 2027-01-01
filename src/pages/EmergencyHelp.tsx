@@ -1,16 +1,16 @@
 import { useState, useEffect, useCallback } from "react";
-import { Phone, ShieldAlert, ArrowLeft, UserCheck } from "lucide-react";
+import { Phone, ShieldAlert, ArrowLeft, UserCheck, Mail, Building2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DemoBanner } from "@/components/DemoBanner";
 import { emergencyContacts, type RosterEntry } from "@/data/sampleData";
 import { listRoster } from "@/lib/api";
 import { getSession } from "@/lib/auth";
 import { subscribeToStore } from "@/lib/store";
 
 export default function EmergencyHelp() {
-  const [onDutyCounselors, setOnDutyCounselors] = useState<RosterEntry[]>([]);
+  const [counselors, setCounselors] = useState<RosterEntry[]>([]);
   const user = getSession();
 
   const getDashboardPath = () => {
@@ -23,19 +23,19 @@ export default function EmergencyHelp() {
 
   const loadRoster = useCallback(async () => {
     const entries = await listRoster();
-    setOnDutyCounselors(entries.filter((e) => e.onDuty));
+    const sorted = [...entries].sort((a, b) => Number(b.onDuty) - Number(a.onDuty));
+    setCounselors(sorted);
   }, []);
 
   useEffect(() => {
     loadRoster();
     return subscribeToStore((cols) => {
-      if (cols.includes("roster")) loadRoster();
+      if (cols.includes("roster") || cols.includes("users")) loadRoster();
     });
   }, [loadRoster]);
 
   return (
     <div className="min-h-screen bg-[#EEF5F4]/40 flex flex-col">
-      <DemoBanner />
       <div className="py-8 px-4 md:px-8 flex-1">
         <div className="max-w-3xl mx-auto space-y-6">
           <div className="flex items-center justify-between">
@@ -66,80 +66,137 @@ export default function EmergencyHelp() {
             </div>
           </div>
 
-          {/* Live On-Duty Counselors from Admin Roster */}
+          {/* All Counselors Added by Admin */}
           <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
             <CardHeader>
               <CardTitle className="text-lg font-heading text-[#1B2F3A]">
-                On-Duty Campus Counselors
+                Campus Counselors ({counselors.length})
               </CardTitle>
               <CardDescription className="text-slate-600 text-sm">
-                Live roster managed by Campus Psychology Consultation Platform administration
+                All counselors added by administration with their contact numbers and details
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              {onDutyCounselors.length === 0 ? (
-                <p className="text-sm text-slate-500">
-                  No counselors currently marked on-duty. Please use the 24/7 helplines below.
-                </p>
+              {counselors.length === 0 ? (
+                <div className="p-6 rounded-2xl border border-dashed border-[#D4E4E1] bg-slate-50/70 text-center space-y-1">
+                  <p className="text-sm font-medium text-[#1B2F3A]">
+                    No counselors added yet
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Counselors added by the admin will automatically appear here with their phone numbers and details.
+                  </p>
+                </div>
               ) : (
-                onDutyCounselors.map((c) => (
+                counselors.map((c) => (
                   <div
                     key={c.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border border-teal-200 bg-teal-50/40"
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border ${
+                      c.onDuty
+                        ? "border-teal-200 bg-teal-50/40"
+                        : "border-[#D4E4E1] bg-white"
+                    }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <UserCheck className="w-5 h-5 text-teal-700 shrink-0" />
-                      <div>
-                        <p className="font-semibold text-[#1B2F3A]">{c.name}</p>
-                        <p className="text-xs text-slate-600">{c.phone}</p>
+                    <div className="flex items-start gap-3">
+                      <UserCheck
+                        className={`w-5 h-5 shrink-0 mt-0.5 ${
+                          c.onDuty ? "text-teal-700" : "text-slate-400"
+                        }`}
+                      />
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-[#1B2F3A]">{c.name}</p>
+                          <Badge
+                            variant="outline"
+                            className={
+                              c.onDuty
+                                ? "bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]"
+                                : "bg-slate-100 text-slate-600 border-slate-200 text-[10px]"
+                            }
+                          >
+                            {c.onDuty ? "On Duty" : "Off Duty"}
+                          </Badge>
+                        </div>
+                        {c.department && (
+                          <p className="text-xs text-slate-600 flex items-center gap-1.5">
+                            <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>{c.department}</span>
+                          </p>
+                        )}
+                        {c.email && (
+                          <p className="text-xs text-slate-600 flex items-center gap-1.5">
+                            <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>{c.email}</span>
+                          </p>
+                        )}
+                        <p className="text-xs text-slate-700 font-medium flex items-center gap-1.5">
+                          <Phone className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                          <span>{c.phone || "No phone number provided"}</span>
+                        </p>
                       </div>
                     </div>
-                    <Button
-                      asChild
-                      size="sm"
-                      className="bg-teal-700 hover:bg-teal-800 text-white rounded-xl"
-                    >
-                      <a href={`tel:${c.phone.replace(/\s+/g, "")}`}>Call On-Duty Counselor</a>
-                    </Button>
+                    {c.phone && (
+                      <Button
+                        asChild
+                        size="sm"
+                        className="bg-teal-700 hover:bg-teal-800 text-white rounded-xl shrink-0"
+                      >
+                        <a href={`tel:${c.phone.replace(/\s+/g, "")}`}>
+                          <Phone className="w-3.5 h-3.5 mr-1.5" />
+                          Call Counselor
+                        </a>
+                      </Button>
+                    )}
                   </div>
                 ))
               )}
             </CardContent>
           </Card>
 
+          {/* Emergency Helplines Placeholder */}
           <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
             <CardHeader>
               <CardTitle className="text-lg font-heading text-[#1B2F3A]">
-                Verified Helplines & Contacts
+                Emergency Helplines & Contacts
               </CardTitle>
               <CardDescription className="text-slate-600 text-sm">
-                Available 24/7 for campus students and staff
+                24/7 crisis support and emergency phone numbers
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {emergencyContacts.map((contact) => (
-                <div
-                  key={contact.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl border border-[#D4E4E1] bg-white shadow-sm"
-                >
-                  <div className="space-y-1">
-                    <span className="font-semibold text-[#1B2F3A] text-base block">
-                      {contact.name}
-                    </span>
-                    <p className="text-xs text-slate-600">{contact.description}</p>
-                    <p className="text-xs font-medium text-teal-700">{contact.available}</p>
-                  </div>
-                  <Button
-                    asChild
-                    className="bg-rose-700 hover:bg-rose-800 text-white rounded-xl shrink-0"
-                  >
-                    <a href={`tel:${contact.phone.replace(/\s+/g, "")}`}>
-                      <Phone className="w-4 h-4 mr-2" />
-                      {contact.phone}
-                    </a>
-                  </Button>
+              {emergencyContacts.length === 0 ? (
+                <div className="p-6 rounded-2xl border border-dashed border-[#D4E4E1] bg-slate-50/70 text-center space-y-1">
+                  <p className="text-sm font-medium text-[#1B2F3A]">
+                    Emergency helpline numbers placeholder
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Add verified campus security and 24/7 crisis helpline numbers here when ready.
+                  </p>
                 </div>
-              ))}
+              ) : (
+                emergencyContacts.map((contact) => (
+                  <div
+                    key={contact.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl border border-[#D4E4E1] bg-white shadow-sm"
+                  >
+                    <div className="space-y-1">
+                      <span className="font-semibold text-[#1B2F3A] text-base block">
+                        {contact.name}
+                      </span>
+                      <p className="text-xs text-slate-600">{contact.description}</p>
+                      <p className="text-xs font-medium text-teal-700">{contact.available}</p>
+                    </div>
+                    <Button
+                      asChild
+                      className="bg-rose-700 hover:bg-rose-800 text-white rounded-xl shrink-0"
+                    >
+                      <a href={`tel:${contact.phone.replace(/\s+/g, "")}`}>
+                        <Phone className="w-4 h-4 mr-2" />
+                        {contact.phone}
+                      </a>
+                    </Button>
+                  </div>
+                ))
+              )}
             </CardContent>
           </Card>
         </div>

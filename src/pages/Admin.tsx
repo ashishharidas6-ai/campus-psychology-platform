@@ -39,6 +39,8 @@ export default function Admin() {
 
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
+  const [invitePhone, setInvitePhone] = useState("");
+  const [inviteDepartment, setInviteDepartment] = useState("");
   const [invitePassword, setInvitePassword] = useState("");
   const [inviting, setInviting] = useState(false);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
@@ -73,10 +75,19 @@ export default function Admin() {
     if (!user.id) return;
     setInviting(true);
     try {
-      await inviteCounselor(user.id, inviteName, inviteEmail, invitePassword);
+      await inviteCounselor(
+        user.id,
+        inviteName,
+        inviteEmail,
+        invitePassword,
+        invitePhone,
+        inviteDepartment
+      );
       toast.success(`Counselor ${inviteName} invited successfully`);
       setInviteName("");
       setInviteEmail("");
+      setInvitePhone("");
+      setInviteDepartment("");
       setInvitePassword("");
       await loadData();
     } catch (err) {
@@ -180,32 +191,44 @@ export default function Admin() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="space-y-3">
-            {rosterList.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between gap-3 p-4 rounded-xl border border-[#D4E4E1] bg-[#EEF5F4]/40"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <ShieldAlert className="w-4 h-4 text-teal-700" />
-                    <span className="font-semibold text-[#1B2F3A]">{item.name}</span>
+          {rosterList.length === 0 ? (
+            <p className="text-sm text-slate-500 py-4 text-center">
+              No counselors added yet. Invite a counselor below to list them on the Emergency Help page.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {rosterList.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 p-4 rounded-xl border border-[#D4E4E1] bg-[#EEF5F4]/40"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4 text-teal-700" />
+                      <span className="font-semibold text-[#1B2F3A]">{item.name}</span>
+                    </div>
+                    {item.department && (
+                      <p className="text-xs text-slate-600 mt-0.5">{item.department}</p>
+                    )}
+                    <p className="text-xs text-slate-600 mt-1">
+                      {item.phone || "No phone number added"}
+                      {item.email ? ` • ${item.email}` : ""}
+                    </p>
                   </div>
-                  <p className="text-xs text-slate-600 mt-1">{item.phone}</p>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-medium text-slate-600">
+                      {item.onDuty ? "On Duty" : "Off Duty"}
+                    </span>
+                    <Switch
+                      checked={item.onDuty}
+                      onCheckedChange={() => handleToggleRoster(item)}
+                      aria-label={`Toggle on-duty status for ${item.name}`}
+                    />
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-medium text-slate-600">
-                    {item.onDuty ? "On Duty" : "Off Duty"}
-                  </span>
-                  <Switch
-                    checked={item.onDuty}
-                    onCheckedChange={() => handleToggleRoster(item)}
-                    aria-label={`Toggle on-duty status for ${item.name}`}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -216,12 +239,12 @@ export default function Admin() {
             Invite Counselor
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Set the counselor's initial password directly (stored hashed with a per-user salt).
+            Counselors added here are automatically listed on the Emergency Help page with their contact details.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleInvite} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <FormField label="Counselor Name" id="counselor-name" required>
                 <Input
                   id="counselor-name"
@@ -238,6 +261,26 @@ export default function Admin() {
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
                   placeholder="counselor@tkmce.ac.in"
+                  className="bg-white border-[#D4E4E1] rounded-xl"
+                />
+              </FormField>
+              <FormField label="Phone Number" id="counselor-phone" required>
+                <Input
+                  id="counselor-phone"
+                  type="tel"
+                  value={invitePhone}
+                  onChange={(e) => setInvitePhone(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  required
+                  className="bg-white border-[#D4E4E1] rounded-xl"
+                />
+              </FormField>
+              <FormField label="Department / Specialization" id="counselor-department">
+                <Input
+                  id="counselor-department"
+                  value={inviteDepartment}
+                  onChange={(e) => setInviteDepartment(e.target.value)}
+                  placeholder="Clinical Psychology"
                   className="bg-white border-[#D4E4E1] rounded-xl"
                 />
               </FormField>

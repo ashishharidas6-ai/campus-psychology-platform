@@ -73,10 +73,21 @@ test("admin can invite a counselor and clean database starts with only admin", a
   // Invite a counselor from the Admin Console
   await page.locator("#counselor-name").fill("Dr. Test Counselor");
   await page.locator("#counselor-email").fill("counselor@tkmce.ac.in");
+  await page.locator("#counselor-phone").fill("+91 98765 43210");
+  await page.locator("#counselor-department").fill("Clinical Psychology");
   await page.locator("#counselor-password").fill("Counselor@1234");
   await page.getByRole("button", { name: /Invite Counselor/ }).click();
 
   // Verify counselor now appears in Registered Users
   await expect(page.getByText("Registered Users (2)")).toBeVisible();
   await expect(page.getByText("Dr. Test Counselor").first()).toBeVisible();
+
+  // Verify the counselor's details and phone appear on the Emergency Help page
+  await page.goto("/emergency");
+  await expect(page.getByText("Campus Counselors (1)")).toBeVisible();
+  await expect(page.getByText("Dr. Test Counselor")).toBeVisible();
+  await expect(page.getByText("Clinical Psychology")).toBeVisible();
+  await expect(page.getByText("counselor@tkmce.ac.in")).toBeVisible();
+  await expect(page.getByText("+91 98765 43210")).toBeVisible();
+  await expect(page.getByText("Emergency helpline numbers placeholder")).toBeVisible();
 });

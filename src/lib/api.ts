@@ -1750,7 +1750,9 @@ export async function inviteCounselor(
   adminId: string,
   name: string,
   email: string,
-  initialPassword: string
+  initialPassword: string,
+  phone?: string,
+  department?: string
 ): Promise<PublicUser> {
   if (!name.trim() || !email.trim()) {
     throw new ApiError("Validation", "Name and email are required.");
@@ -1761,6 +1763,8 @@ export async function inviteCounselor(
 
   const salt = generateSalt();
   const passwordHash = await hashPassword(initialPassword, salt);
+  const cleanPhone = phone?.trim() || "";
+  const cleanDepartment = department?.trim() || "Clinical Counseling";
 
   return withTransaction(["users", "roster", "audit"], (draft) => {
     requireRole(draft.users, adminId, ["admin"]);
@@ -1776,7 +1780,7 @@ export async function inviteCounselor(
       role: "counselor",
       name: name.trim(),
       email: normalizedEmail,
-      department: "Clinical Counseling",
+      department: cleanDepartment,
       passwordHash,
       salt,
       mustChangePassword: false,
@@ -1791,7 +1795,9 @@ export async function inviteCounselor(
       id: makeId("roster"),
       counselorId: newUser.id,
       name: newUser.name,
-      phone: "+91 (555) 0100",
+      phone: cleanPhone,
+      email: normalizedEmail,
+      department: cleanDepartment,
       onDuty: false,
       createdAt: nowIso,
       updatedAt: nowIso,

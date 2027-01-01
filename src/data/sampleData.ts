@@ -150,6 +150,8 @@ export interface RosterEntry {
   counselorId: string;
   name: string;
   phone: string;
+  email?: string;
+  department?: string;
   onDuty: boolean;
   createdAt: string;
   updatedAt: string;
@@ -172,29 +174,7 @@ export interface EmergencyContact {
   available: string;
 }
 
-export const emergencyContacts: EmergencyContact[] = [
-  {
-    id: "ec-1",
-    name: "Campus Security & Emergency Desk",
-    phone: "+91 (555) 0199",
-    description: "24/7 on-campus immediate response and security patrol.",
-    available: "24/7 Available",
-  },
-  {
-    id: "ec-2",
-    name: "National Crisis Helpline (Vandrevala Foundation)",
-    phone: "+91 9999 666 555",
-    description: "Professional mental health crisis support and suicide prevention.",
-    available: "24/7 Available",
-  },
-  {
-    id: "ec-3",
-    name: "College Psychological Crisis Hotline",
-    phone: "+91 (555) 0122",
-    description: "Direct line to on-call campus clinical psychologist.",
-    available: "8:00 AM – 10:00 PM IST",
-  },
-];
+export const emergencyContacts: EmergencyContact[] = [];
 
 export interface SeedDataBundle {
   users: User[];
