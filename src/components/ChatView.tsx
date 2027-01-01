@@ -44,7 +44,7 @@ function ChatView({
   // Restore focus to the input after re-renders to prevent mobile keyboard dismissal
   useEffect(() => {
     inputRef.current?.focus();
-  });
+  }, [input]);
 
   const partnerName = activeConv
     ? user.role === "student"

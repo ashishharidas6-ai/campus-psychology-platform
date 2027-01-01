@@ -44,9 +44,16 @@ export function ConversationList({
       ? formatISTTime(lastMsg.sentAt)
       : formatISTTime(conv.updatedAt);
 
-    // Count messages from the other participant (not sent by current user)
+    // Count unread messages from the other participant (sent after lastReadAt)
+    const participant = conv.participants.find((p) => p.userId === user.id);
+    const lastReadMs = participant?.lastReadAt
+      ? new Date(participant.lastReadAt).getTime()
+      : 0;
     const unreadCount = messages.filter(
-      (msg) => msg.conversationId === conv.id && msg.senderId !== user.id
+      (msg) =>
+        msg.conversationId === conv.id &&
+        msg.senderId !== user.id &&
+        new Date(msg.sentAt).getTime() > lastReadMs
     ).length;
 
     return {
@@ -87,18 +94,9 @@ export function ConversationList({
 
   // Helper to determine text classes based on theme
   const getNameClasses = () => "text-sm font-medium";
-  const getTimeClasses = () => "text-[11px]";
-
-  if (conversations.length === 0) {
+    const getTimeClasses = () => "text-[11px]";
+  
     return (
-      <div className="flex flex-col items-center justify-center h-full p-8 text-center">
-        <MessageCircle className="w-10 h-10 text-slate-300 mb-3" />
-        <p className="text-sm text-slate-500">No conversations yet</p>
-      </div>
-    );
-  }
-
-  return (
     <div className="flex flex-col h-full border-r border-[#D4E4E1] bg-[#EEF5F4]/30 dark:bg-gray-900/30">
       <div className="border-b border-[#D4E4E1] bg-white px-4 py-3 dark:bg-gray-800 dark:border-gray-700">
         <h2 className="text-sm font-semibold text-[#1B2F3A] dark:text-gray-100">Conversations</h2>
