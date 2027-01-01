@@ -1446,7 +1446,7 @@ export async function sendMessage(
     draft.notifications.push({
       id: makeId("notif"),
       userId: recipientId,
-      type: "booking_requested",
+      type: "new_message",
       message: `New message from ${user.name}`,
       bookingId: undefined,
       readAt: null,
