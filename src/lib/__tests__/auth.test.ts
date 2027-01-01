@@ -52,7 +52,7 @@ describe("authentication, PBKDF2 hashing, and lockout", () => {
   });
 
   it("signs in a user and omits sensitive fields from session", async () => {
-    const user = await signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD);
+    const user = await signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD, "student");
     expect(user.email).toBe(TEST_STUDENT_EMAIL);
     expect(user.role).toBe("student");
     expect((user as unknown as Record<string, unknown>).passwordHash).toBeUndefined();
@@ -67,21 +67,25 @@ describe("authentication, PBKDF2 hashing, and lockout", () => {
 
   it("locks account for 5 minutes after 5 failed sign-in attempts", async () => {
     for (let i = 0; i < 4; i++) {
-      await expect(signIn(TEST_STUDENT_EMAIL, "wrong-pass")).rejects.toThrow(
-        "Email or password is incorrect"
-      );
+      await expect(
+        signIn(TEST_STUDENT_EMAIL, "wrong-pass", "student")
+      ).rejects.toThrow("ID or password is incorrect");
     }
 
     // 5th attempt triggers lockout
-    await expect(signIn(TEST_STUDENT_EMAIL, "wrong-pass")).rejects.toMatchObject({
+    await expect(
+      signIn(TEST_STUDENT_EMAIL, "wrong-pass", "student")
+    ).rejects.toMatchObject({
       code: "Locked",
     });
 
     // Subsequent attempt even with the right password is rejected as Locked
-    await expect(signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD)).rejects.toBeInstanceOf(
-      AuthError
-    );
-    await expect(signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD)).rejects.toMatchObject({
+    await expect(
+      signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD, "student")
+    ).rejects.toBeInstanceOf(AuthError);
+    await expect(
+      signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD, "student")
+    ).rejects.toMatchObject({
       code: "Locked",
     });
 
@@ -92,14 +96,18 @@ describe("authentication, PBKDF2 hashing, and lockout", () => {
   });
 
   it("allows changing password and signing in with the new password", async () => {
-    const user = await signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD);
+    const user = await signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD, "student");
     await changePassword(user.id, "NewStrongPass99!");
     signOut();
 
-    await expect(signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD)).rejects.toThrow(
-      "Email or password is incorrect"
+    await expect(
+      signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD, "student")
+    ).rejects.toThrow("ID or password is incorrect");
+    const updatedUser = await signIn(
+      TEST_STUDENT_EMAIL,
+      "NewStrongPass99!",
+      "student"
     );
-    const updatedUser = await signIn(TEST_STUDENT_EMAIL, "NewStrongPass99!");
     expect(updatedUser.id).toBe(user.id);
   });
 });

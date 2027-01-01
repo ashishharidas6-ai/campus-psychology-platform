@@ -78,17 +78,27 @@ export function isAuthenticated(): boolean {
   return Boolean(s && s.id);
 }
 
-export async function signIn(email: string, password: string): Promise<PublicUser> {
-  const normalizedEmail = email.trim().toLowerCase();
-  if (!normalizedEmail || !password) {
-    throw new AuthError("Validation", "Email or password is incorrect");
+export async function signIn(
+  loginId: string,
+  password: string,
+  role: UserRole = "student"
+): Promise<PublicUser> {
+  const normalizedLoginId = loginId.trim().toLowerCase();
+  if (!normalizedLoginId || !password) {
+    throw new AuthError("Validation", "ID or password is incorrect");
   }
 
   // First check if user exists and is locked
   const usersList = await readCollection("users");
-  const target = usersList.find((u) => u.email.toLowerCase() === normalizedEmail);
+  const target = usersList.find((u) => {
+    if (role === "student") {
+      return u.email.toLowerCase() === normalizedLoginId;
+    }
+    // counselor and admin sign in by ID
+    return u.id.toLowerCase() === normalizedLoginId;
+  });
   if (!target) {
-    throw new AuthError("Validation", "Email or password is incorrect");
+    throw new AuthError("Validation", "ID or password is incorrect");
   }
 
   const now = Date.now();
