@@ -11,15 +11,131 @@ import {
 } from "@/lib/api";
 import { readCollection, resetDemoStore, withTransaction } from "@/lib/store";
 
+async function seedBookingFixtures() {
+  const nowIso = new Date().toISOString();
+  const tomorrowStart = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const tomorrowEnd = new Date(Date.now() + 24 * 60 * 60 * 1000 + 45 * 60 * 1000).toISOString();
+  const slot1Start = new Date(Date.now() + 26 * 60 * 60 * 1000).toISOString();
+  const slot1End = new Date(Date.now() + 26 * 60 * 60 * 1000 + 45 * 60 * 1000).toISOString();
+  const slot3Start = new Date(Date.now() + 28 * 60 * 60 * 1000).toISOString();
+  const slot3End = new Date(Date.now() + 28 * 60 * 60 * 1000 + 45 * 60 * 1000).toISOString();
+
+  await withTransaction(["users", "slots", "bookings"], (draft) => {
+    draft.users.push(
+      {
+        id: "user-1",
+        role: "student",
+        name: "Student Sample A",
+        email: "student-a@tkmce.ac.in",
+        passwordHash: "hash",
+        salt: "salt",
+        mustChangePassword: false,
+        failedAttempts: 0,
+        lockedUntil: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: "user-5",
+        role: "student",
+        name: "Student Sample B",
+        email: "student-b@tkmce.ac.in",
+        passwordHash: "hash",
+        salt: "salt",
+        mustChangePassword: false,
+        failedAttempts: 0,
+        lockedUntil: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: "user-2",
+        role: "counselor",
+        name: "Dr. Sarah Johnson",
+        email: "counselor@tkmce.ac.in",
+        passwordHash: "hash",
+        salt: "salt",
+        mustChangePassword: false,
+        failedAttempts: 0,
+        lockedUntil: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }
+    );
+
+    draft.slots.push(
+      {
+        id: "slot-1",
+        counselorId: "user-2",
+        counselorName: "Dr. Sarah Johnson",
+        startsAt: slot1Start,
+        endsAt: slot1End,
+        status: "open",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: "slot-2",
+        counselorId: "user-2",
+        counselorName: "Dr. Sarah Johnson",
+        startsAt: tomorrowStart,
+        endsAt: tomorrowEnd,
+        status: "booked",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: "slot-3",
+        counselorId: "user-2",
+        counselorName: "Dr. Sarah Johnson",
+        startsAt: slot3Start,
+        endsAt: slot3End,
+        status: "open",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }
+    );
+
+    draft.bookings.push(
+      {
+        id: "booking-1",
+        slotId: "slot-2",
+        studentId: "user-1",
+        studentName: "Student Sample A",
+        counselorId: "user-2",
+        counselorName: "Dr. Sarah Johnson",
+        startsAt: tomorrowStart,
+        endsAt: tomorrowEnd,
+        status: "approved",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: "booking-2",
+        slotId: "slot-3",
+        studentId: "user-5",
+        studentName: "Student Sample B",
+        counselorId: "user-2",
+        counselorName: "Dr. Sarah Johnson",
+        startsAt: slot3Start,
+        endsAt: slot3End,
+        status: "requested",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }
+    );
+  });
+}
+
 describe("booking contention, cancellation, expiry, and slot closing", () => {
   beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
     await resetDemoStore();
+    await seedBookingFixtures();
   });
 
   it("atomically approves one request and declines competing requests with slot_taken", async () => {
-    // slot-1 is an open slot for counselor user-2 tomorrow
     const req1 = await requestBooking("user-1", "slot-1", "First student request");
     const req2 = await requestBooking("user-5", "slot-1", "Second student request");
 
@@ -35,31 +151,26 @@ describe("booking contention, cancellation, expiry, and slot closing", () => {
     expect(losing?.status).toBe("declined");
     expect(losing?.declineReason).toBe("slot_taken");
 
-    // Notifications created for both students
     const notifs1 = await listNotifications("user-1");
     const notifs5 = await listNotifications("user-5");
     expect(notifs1.some((n) => n.bookingId === req1.id && n.type === "booking_approved")).toBe(true);
     expect(notifs5.some((n) => n.bookingId === req2.id && n.type === "booking_declined")).toBe(true);
 
-    // Approving the losing request now throws Conflict
     await expect(approveBooking("user-2", req2.id)).rejects.toMatchObject({
       code: "Conflict",
     });
 
-    // Conversation exists for winning student
     const convs = await listConversations("user-1");
     expect(convs.some((c) => c.counselorId === "user-2")).toBe(true);
   });
 
   it("enforces 2-hour student cancellation cutoff and reopens slot on valid cancellation", async () => {
-    // booking-1 is approved for tomorrow at 11:00 IST (> 2h from now)
     const cancelled = await cancelBooking("user-1", "booking-1");
     expect(cancelled.status).toBe("cancelled");
 
     const slots = await readCollection("slots");
     expect(slots.find((s) => s.id === "slot-2")?.status).toBe("open");
 
-    // Create a booking starting in 30 minutes and try student cancellation
     const soonStart = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     const soonEnd = new Date(Date.now() + 75 * 60 * 1000).toISOString();
     await withTransaction(["slots", "bookings"], (draft) => {
@@ -92,7 +203,6 @@ describe("booking contention, cancellation, expiry, and slot closing", () => {
       code: "Validation",
     });
 
-    // Counselor can still cancel inside 2 hours
     const counselorCancelled = await cancelBooking("user-2", "booking-soon");
     expect(counselorCancelled.status).toBe("cancelled");
   });
@@ -124,7 +234,6 @@ describe("booking contention, cancellation, expiry, and slot closing", () => {
   });
 
   it("declines pending requests with slot_closed when counselor closes a slot", async () => {
-    // Seed has booking-2 as requested on slot-3
     const closed = await closeSlot("user-2", "slot-3");
     expect(closed.status).toBe("closed");
 
@@ -190,7 +299,6 @@ describe("booking contention, cancellation, expiry, and slot closing", () => {
     expect(created1[0].bookingId).toBe("booking-1h-soon");
     expect(created1[0].message).toContain("Dr. Sarah Johnson");
 
-    // Calling again should not duplicate the reminder
     const created2 = await checkUpcomingSessionReminders("user-1");
     expect(created2).toHaveLength(0);
 
@@ -200,7 +308,6 @@ describe("booking contention, cancellation, expiry, and slot closing", () => {
   });
 
   it("sends cancellation notifications to the other party when student or counselor cancels", async () => {
-    // Student cancels booking-1 -> counselor user-2 gets notification
     await cancelBooking("user-1", "booking-1");
     const counselorNotifs = await listNotifications("user-2");
     expect(
@@ -209,7 +316,6 @@ describe("booking contention, cancellation, expiry, and slot closing", () => {
       )
     ).toBe(true);
 
-    // Counselor cancels an approved booking -> student user-1 gets notification
     const soonStart = new Date(Date.now() + 45 * 60 * 1000).toISOString();
     const soonEnd = new Date(Date.now() + 90 * 60 * 1000).toISOString();
     await withTransaction(["bookings"], (draft) => {

@@ -7,6 +7,7 @@ import {
   resetDemoStore,
   withTransaction,
 } from "@/lib/store";
+import { PERMANENT_ADMIN_ID } from "@/data/sampleData";
 
 describe("store transactions and persistence", () => {
   beforeEach(async () => {
@@ -15,15 +16,19 @@ describe("store transactions and persistence", () => {
     await resetDemoStore();
   });
 
-  it("seeds all required collections and schema version 2", async () => {
+  it("seeds schema version 3 with only the permanent admin account", async () => {
     await ensureStoreReady();
-    expect(localStorage.getItem("campus_care_v2_schema_version")).toBe("2");
+    expect(localStorage.getItem("campus_care_v2_schema_version")).toBe("3");
     const users = await readCollection("users");
     const slots = await readCollection("slots");
     const resources = await readCollection("resources");
-    expect(users.length).toBeGreaterThanOrEqual(5);
-    expect(slots.length).toBeGreaterThanOrEqual(5);
-    expect(resources.length).toBeGreaterThanOrEqual(3);
+    const roster = await readCollection("roster");
+    expect(users).toHaveLength(1);
+    expect(users[0]?.id).toBe(PERMANENT_ADMIN_ID);
+    expect(users[0]?.role).toBe("admin");
+    expect(slots).toHaveLength(0);
+    expect(resources).toHaveLength(0);
+    expect(roster).toHaveLength(0);
   });
 
   it("commits updates atomically and increments tx_version", async () => {
@@ -31,7 +36,7 @@ describe("store transactions and persistence", () => {
     await withTransaction(["audit"], (draft) => {
       draft.audit.push({
         id: "audit-test-1",
-        actorId: "user-1",
+        actorId: PERMANENT_ADMIN_ID,
         action: "test_action",
         entityType: "test",
         entityId: "1",
@@ -54,7 +59,7 @@ describe("store transactions and persistence", () => {
         localStorage.setItem("campus_care_v2_tx_version", String(current + 1));
         draft.audit.push({
           id: `audit-conflict-${calls}`,
-          actorId: "user-1",
+          actorId: PERMANENT_ADMIN_ID,
           action: "conflict_test",
           entityType: "test",
           entityId: "1",
@@ -72,7 +77,7 @@ describe("store transactions and persistence", () => {
       withTransaction(["audit"], (draft) => {
         draft.audit.push({
           id: "audit-huge",
-          actorId: "user-1",
+          actorId: PERMANENT_ADMIN_ID,
           action: oversizedText,
           entityType: "test",
           entityId: "1",

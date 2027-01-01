@@ -10,17 +10,93 @@ import {
   softDeleteSessionRecord,
 } from "@/lib/api";
 import { validatePdfSignature } from "@/lib/files";
-import { readCollection, resetDemoStore } from "@/lib/store";
+import { readCollection, resetDemoStore, withTransaction } from "@/lib/store";
+
+async function seedMessagingFixtures() {
+  const nowIso = new Date().toISOString();
+  const tomorrowStart = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const tomorrowEnd = new Date(Date.now() + 24 * 60 * 60 * 1000 + 45 * 60 * 1000).toISOString();
+
+  await withTransaction(["users", "slots", "bookings", "conversations"], (draft) => {
+    draft.users.push(
+      {
+        id: "user-1",
+        role: "student",
+        name: "Student Sample A",
+        email: "student-a@tkmce.ac.in",
+        passwordHash: "hash",
+        salt: "salt",
+        mustChangePassword: false,
+        failedAttempts: 0,
+        lockedUntil: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: "user-2",
+        role: "counselor",
+        name: "Dr. Sarah Johnson",
+        email: "counselor@tkmce.ac.in",
+        passwordHash: "hash",
+        salt: "salt",
+        mustChangePassword: false,
+        failedAttempts: 0,
+        lockedUntil: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }
+    );
+
+    draft.slots.push({
+      id: "slot-2",
+      counselorId: "user-2",
+      counselorName: "Dr. Sarah Johnson",
+      startsAt: tomorrowStart,
+      endsAt: tomorrowEnd,
+      status: "booked",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    draft.bookings.push({
+      id: "booking-1",
+      slotId: "slot-2",
+      studentId: "user-1",
+      studentName: "Student Sample A",
+      counselorId: "user-2",
+      counselorName: "Dr. Sarah Johnson",
+      startsAt: tomorrowStart,
+      endsAt: tomorrowEnd,
+      status: "approved",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    draft.conversations.push({
+      id: "conv-1",
+      studentId: "user-1",
+      studentName: "Student Sample A",
+      counselorId: "user-2",
+      counselorName: "Dr. Sarah Johnson",
+      participants: [
+        { userId: "user-1", lastReadAt: null },
+        { userId: "user-2", lastReadAt: null },
+      ],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+  });
+}
 
 describe("messaging, session records, and PDF signature validation", () => {
   beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
     await resetDemoStore();
+    await seedMessagingFixtures();
   });
 
   it("tracks unread counts, marks conversations read, and allows sends without an active booking", async () => {
-    // Counselor sends a message in conv-1
     await sendMessage("user-2", "conv-1", "Hello, please review the pre-session checklist.");
 
     let studentConvs = await listConversations("user-1");
@@ -34,10 +110,8 @@ describe("messaging, session records, and PDF signature validation", () => {
     const msgs = await getMessages("user-1", "conv-1");
     expect(msgs.some((m) => m.body.includes("pre-session checklist"))).toBe(true);
 
-    // Cancel booking-1 (the only active booking between user-1 and user-2)
     await cancelBooking("user-1", "booking-1");
 
-    // Messaging is no longer gated on booking status
     studentConvs = await listConversations("user-1");
     expect(studentConvs[0].canSend).toBe(true);
 

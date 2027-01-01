@@ -8,13 +8,39 @@ import {
   signOut,
 } from "@/lib/auth";
 import { generateSalt, hashPassword, verifyPassword } from "@/lib/crypto";
-import { readCollection, resetDemoStore } from "@/lib/store";
+import { readCollection, resetDemoStore, withTransaction } from "@/lib/store";
+
+const TEST_STUDENT_EMAIL = "student@tkmce.ac.in";
+const TEST_STUDENT_PASSWORD = "password123";
+
+async function seedTestStudent() {
+  const salt = generateSalt();
+  const passwordHash = await hashPassword(TEST_STUDENT_PASSWORD, salt);
+  const nowIso = new Date().toISOString();
+
+  await withTransaction(["users"], (draft) => {
+    draft.users.push({
+      id: "test-student-1",
+      role: "student",
+      name: "Test Student",
+      email: TEST_STUDENT_EMAIL,
+      passwordHash,
+      salt,
+      mustChangePassword: false,
+      failedAttempts: 0,
+      lockedUntil: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+  });
+}
 
 describe("authentication, PBKDF2 hashing, and lockout", () => {
   beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
     await resetDemoStore();
+    await seedTestStudent();
   });
 
   it("hashes and verifies passwords with PBKDF2-SHA256", async () => {
@@ -25,9 +51,9 @@ describe("authentication, PBKDF2 hashing, and lockout", () => {
     expect(await verifyPassword("WrongPassword", salt, hash)).toBe(false);
   });
 
-  it("signs in a seeded user and omits sensitive fields from session", async () => {
-    const user = await signIn("student@springfield.edu", "password123");
-    expect(user.email).toBe("student@springfield.edu");
+  it("signs in a user and omits sensitive fields from session", async () => {
+    const user = await signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD);
+    expect(user.email).toBe(TEST_STUDENT_EMAIL);
     expect(user.role).toBe("student");
     expect((user as unknown as Record<string, unknown>).passwordHash).toBeUndefined();
     expect((user as unknown as Record<string, unknown>).salt).toBeUndefined();
@@ -41,39 +67,39 @@ describe("authentication, PBKDF2 hashing, and lockout", () => {
 
   it("locks account for 5 minutes after 5 failed sign-in attempts", async () => {
     for (let i = 0; i < 4; i++) {
-      await expect(signIn("student@springfield.edu", "wrong-pass")).rejects.toThrow(
+      await expect(signIn(TEST_STUDENT_EMAIL, "wrong-pass")).rejects.toThrow(
         "Email or password is incorrect"
       );
     }
 
     // 5th attempt triggers lockout
-    await expect(signIn("student@springfield.edu", "wrong-pass")).rejects.toMatchObject({
+    await expect(signIn(TEST_STUDENT_EMAIL, "wrong-pass")).rejects.toMatchObject({
       code: "Locked",
     });
 
     // Subsequent attempt even with the right password is rejected as Locked
-    await expect(signIn("student@springfield.edu", "password123")).rejects.toBeInstanceOf(
+    await expect(signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD)).rejects.toBeInstanceOf(
       AuthError
     );
-    await expect(signIn("student@springfield.edu", "password123")).rejects.toMatchObject({
+    await expect(signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD)).rejects.toMatchObject({
       code: "Locked",
     });
 
     const users = await readCollection("users");
-    const student = users.find((u) => u.email === "student@springfield.edu");
+    const student = users.find((u) => u.email === TEST_STUDENT_EMAIL);
     expect(student?.failedAttempts).toBe(5);
     expect(student?.lockedUntil).not.toBeNull();
   });
 
   it("allows changing password and signing in with the new password", async () => {
-    const user = await signIn("student@springfield.edu", "password123");
+    const user = await signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD);
     await changePassword(user.id, "NewStrongPass99!");
     signOut();
 
-    await expect(signIn("student@springfield.edu", "password123")).rejects.toThrow(
+    await expect(signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD)).rejects.toThrow(
       "Email or password is incorrect"
     );
-    const updatedUser = await signIn("student@springfield.edu", "NewStrongPass99!");
+    const updatedUser = await signIn(TEST_STUDENT_EMAIL, "NewStrongPass99!");
     expect(updatedUser.id).toBe(user.id);
   });
 });
