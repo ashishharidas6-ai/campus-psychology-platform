@@ -2563,7 +2563,8 @@ export async function updateUserPresence(
     .single();
 
   if (!users) {
-    throw new ApiError("NotAuthorized", "Authentication required.");
+    // User may exist only in the local store; presence sync is best-effort.
+    return;
   }
 
   const nowIso = new Date().toISOString();
