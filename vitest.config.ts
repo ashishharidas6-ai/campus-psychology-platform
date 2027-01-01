@@ -8,6 +8,7 @@ export default defineConfig({
     clearMocks: true,
     include: ["src/**/*.{test,spec}.?(c|m)[jt]s?(x)"],
     exclude: ["e2e-tests/**", "node_modules/**", "dist/**", "build/**"],
+    setupFiles: ["./src/test/setup.ts"],
   },
   resolve: {
     alias: {
