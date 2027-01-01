@@ -227,7 +227,7 @@ export default function Admin() {
                   id="counselor-name"
                   value={inviteName}
                   onChange={(e) => setInviteName(e.target.value)}
-                  placeholder="Dr. Sample Name"
+                  placeholder="Dr. Full Name"
                   className="bg-white border-[#D4E4E1] rounded-xl"
                 />
               </FormField>
@@ -237,7 +237,7 @@ export default function Admin() {
                   type="email"
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="counselor@springfield.edu"
+                  placeholder="counselor@tkmce.ac.in"
                   className="bg-white border-[#D4E4E1] rounded-xl"
                 />
               </FormField>
@@ -277,8 +277,13 @@ export default function Admin() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="space-y-3">
-            {resourcesList.map((res) => (
+          {resourcesList.length === 0 ? (
+            <p className="text-sm text-slate-500 py-4 text-center">
+              No resources added yet.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {resourcesList.map((res) => (
               <div
                 key={res.id}
                 className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border border-[#D4E4E1] bg-white"
@@ -311,8 +316,9 @@ export default function Admin() {
                   {res.published ? "Unpublish" : "Publish"}
                 </Button>
               </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -323,7 +329,7 @@ export default function Admin() {
             Registered Users ({usersList.length})
           </CardTitle>
           <CardDescription className="text-slate-600 text-sm">
-            Active sample accounts (password hashes are never exposed)
+            Active accounts (password hashes are never exposed)
           </CardDescription>
         </CardHeader>
         <CardContent>

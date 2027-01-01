@@ -6,7 +6,7 @@ export type CollectionName = keyof SeedDataBundle;
 const PREFIX = "campus_care_v2_";
 const SCHEMA_VERSION_KEY = `${PREFIX}schema_version`;
 const TX_VERSION_KEY = `${PREFIX}tx_version`;
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 const MAX_JSON_BYTES = 4 * 1024 * 1024; // 4 MB
 
 export class StoreConflictError extends Error {
@@ -114,10 +114,9 @@ async function runMigrationsIfNeeded(): Promise<void> {
     return;
   }
 
+  // Upgrading from an older schema (e.g. v2 with sample data): clear old sample data and PDFs
   if (storedVersion > 0 && storedVersion < CURRENT_SCHEMA_VERSION) {
-    // Ordered migration hook for future versions; preserve existing keys where possible.
-    setStorageItem(SCHEMA_VERSION_KEY, String(CURRENT_SCHEMA_VERSION));
-    return;
+    await clearAllPdfFiles();
   }
 
   // Fresh seed
@@ -134,7 +133,8 @@ async function runMigrationsIfNeeded(): Promise<void> {
   setStorageItem(SCHEMA_VERSION_KEY, String(CURRENT_SCHEMA_VERSION));
   setStorageItem(TX_VERSION_KEY, "1");
 
-  if (hadPreviousSession) {
+  if (hadPreviousSession && storedVersion < CURRENT_SCHEMA_VERSION) {
+    window.sessionStorage.removeItem("campus_care_v2_session");
     reseededNotice = true;
   }
 }

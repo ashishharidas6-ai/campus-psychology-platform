@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Brain, Shield, Calendar, UserCheck, ArrowRight, Lock, Mail, Info, Chrome, Download } from "lucide-react";
+import { Brain, Shield, Calendar, UserCheck, ArrowRight, Lock, Mail, Chrome, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmergencyHeader } from "@/components/EmergencyHeader";
-import { DemoBanner } from "@/components/DemoBanner";
 import { signIn, signInWithGoogle } from "@/lib/auth";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -40,14 +39,8 @@ export default function Landing() {
   const openLogin = (portal: "student" | "counselor" | "admin") => {
     setSelectedPortal(portal);
     setErrorMsg(null);
-    if (portal === "student") {
-      setEmail("student@springfield.edu");
-    } else if (portal === "counselor") {
-      setEmail("sarah.johnson@springfield.edu");
-    } else {
-      setEmail("admin@springfield.edu");
-    }
-    setPassword("password123");
+    setEmail("");
+    setPassword("");
     setLoginModalOpen(true);
   };
 
@@ -77,16 +70,8 @@ export default function Landing() {
     }
   };
 
-  const demoCredentials = {
-    student: { email: "student@springfield.edu", password: "password123" },
-    counselor: { email: "sarah.johnson@springfield.edu", password: "password123" },
-    admin: { email: "admin@springfield.edu", password: "password123" },
-  };
-
   return (
     <div className="min-h-screen bg-white text-[#1B2F3A] flex flex-col">
-      <DemoBanner />
-
       {/* Header */}
       <header className="border-b border-[#D4E4E1] px-3 md:px-12 h-20 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -159,7 +144,7 @@ export default function Landing() {
                 onClick={() => openLogin("student")}
                 className="w-full border-[#D4E4E1] bg-white hover:bg-slate-50 text-[#1B2F3A] rounded-xl gap-2 font-semibold"
               >
-                <span>Demo / Email Sign In</span>
+                <span>Email Sign In</span>
                 <ArrowRight className="w-4 h-4" />
               </Button>
             </CardContent>
@@ -257,13 +242,15 @@ export default function Landing() {
 
             <div className="space-y-1.5">
               <Label htmlFor="login-email" className="text-xs font-semibold text-slate-700">
-                Campus Email
+                {selectedPortal === "admin" ? "Admin ID" : "Campus Email"}
               </Label>
               <div className="relative">
                 <Mail className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
                 <Input
                   id="login-email"
-                  type="email"
+                  type="text"
+                  autoComplete="username"
+                  placeholder={selectedPortal === "admin" ? "admin" : "name@tkmce.ac.in"}
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -281,6 +268,7 @@ export default function Landing() {
                 <Input
                   id="login-password"
                   type="password"
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -306,21 +294,6 @@ export default function Landing() {
                 {loading ? "Signing in..." : "Sign In"}
               </Button>
             </div>
-
-            {selectedPortal && (
-              <div className="mt-4 p-3.5 bg-[#EEF5F4] border border-[#D4E4E1] rounded-xl text-xs text-slate-700 space-y-1">
-                <div className="font-semibold text-teal-900 flex items-center gap-1.5">
-                  <Info className="w-3.5 h-3.5 text-teal-700" />
-                  <span>Sample Credentials (Demo Only):</span>
-                </div>
-                <p>
-                  <strong className="text-slate-900">Email:</strong> {demoCredentials[selectedPortal].email}
-                </p>
-                <p>
-                  <strong className="text-slate-900">Password:</strong> {demoCredentials[selectedPortal].password}
-                </p>
-              </div>
-            )}
           </form>
         </DialogContent>
       </Dialog>

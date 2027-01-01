@@ -36,12 +36,14 @@ test("register a new student and verify they appear in the admin portal", async 
   // Should redirect to student dashboard after successful registration
   await expect(page).toHaveURL("/student/dashboard");
 
-  // Navigate to landing page to sign in as admin
+  // Navigate to landing page to sign in as permanent admin
   await page.goto("/");
 
-  // Sign in as admin
+  // Sign in as admin with permanent credentials
   await page.getByRole("button", { name: /Admin Sign In/ }).click();
-  await page.getByRole("button", { name: /Sign In/ }).click();
+  await page.locator("#login-email").fill("admin");
+  await page.locator("#login-password").fill("admin@1234");
+  await page.getByRole("button", { name: /^Sign In$/ }).click();
 
   // Should redirect to admin portal
   await expect(page).toHaveURL("/admin");
@@ -52,33 +54,29 @@ test("register a new student and verify they appear in the admin portal", async 
   await expect(page.getByText("newstudent@tkmce.ac.in").first()).toBeVisible();
 });
 
-test("student can message a counselor without an active booking", async ({ page }) => {
-  // Sign in as existing student
+test("admin can invite a counselor and clean database starts with only admin", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /Demo \/ Email Sign In/ }).click();
-  await page.getByRole("button", { name: /Sign In/ }).click();
 
-  // Should be on student dashboard
-  await expect(page).toHaveURL("/student/dashboard");
+  // Verify sample credentials box is gone
+  await page.getByRole("button", { name: /Admin Sign In/ }).click();
+  await expect(page.getByText("Sample Credentials")).not.toBeVisible();
 
-  // Cancel the approved booking to remove the active booking
-  await page.getByRole("button", { name: /Cancel/ }).click();
+  // Sign in with permanent admin ID and password
+  await page.locator("#login-email").fill("admin");
+  await page.locator("#login-password").fill("admin@1234");
+  await page.getByRole("button", { name: /^Sign In$/ }).click();
 
-  // Navigate directly to messages
-  await page.goto("/student/messages");
-  await expect(page).toHaveURL("/student/messages");
+  await expect(page).toHaveURL("/admin");
+  await expect(page.getByText("Registered Users (1)")).toBeVisible();
+  await expect(page.getByText("No resources added yet.")).toBeVisible();
 
-  // Click on the conversation with the counselor
-  await page.getByRole("button", { name: /Dr. Sarah Johnson/ }).click();
+  // Invite a counselor from the Admin Console
+  await page.locator("#counselor-name").fill("Dr. Test Counselor");
+  await page.locator("#counselor-email").fill("counselor@tkmce.ac.in");
+  await page.locator("#counselor-password").fill("Counselor@1234");
+  await page.getByRole("button", { name: /Invite Counselor/ }).click();
 
-  // Verify the message input is enabled (canSend: true)
-  const messageInput = page.getByPlaceholder("Type a message...");
-  await expect(messageInput).toBeEnabled();
-
-  // Type and send a message (press Enter to submit the form)
-  await messageInput.fill("Hello, I'd like to talk without a booking.");
-  await messageInput.press("Enter");
-
-  // Verify the message appears in the chat (last match is the message bubble)
-  await expect(page.getByText("Hello, I'd like to talk without a booking.").last()).toBeVisible();
+  // Verify counselor now appears in Registered Users
+  await expect(page.getByText("Registered Users (2)")).toBeVisible();
+  await expect(page.getByText("Dr. Test Counselor").first()).toBeVisible();
 });
