@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Brain, Shield, Calendar, UserCheck, ArrowRight, Lock, Mail, User, Chrome, Download } from "lucide-react";
+import { Brain, Shield, Calendar, UserCheck, ArrowRight, Lock, Mail, Chrome, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -50,7 +50,7 @@ export default function Landing() {
     setLoading(true);
 
     try {
-      const user = await signIn(email, password, selectedPortal);
+      const user = await signIn(email, password);
       toast.success(`Signed in as ${user.name}`);
       setLoginModalOpen(false);
 
@@ -242,29 +242,15 @@ export default function Landing() {
 
             <div className="space-y-1.5">
               <Label htmlFor="login-email" className="text-xs font-semibold text-slate-700">
-                {selectedPortal === "admin"
-                  ? "Admin ID"
-                  : selectedPortal === "counselor"
-                    ? "Counselor ID"
-                    : "Campus Email"}
+                {selectedPortal === "admin" ? "Admin ID" : "Campus Email"}
               </Label>
               <div className="relative">
-                {selectedPortal === "student" ? (
-                  <Mail className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
-                ) : (
-                  <User className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
-                )}
+                <Mail className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
                 <Input
                   id="login-email"
                   type="text"
                   autoComplete="username"
-                  placeholder={
-                    selectedPortal === "admin"
-                      ? "admin-1"
-                      : selectedPortal === "counselor"
-                        ? "counselor-id"
-                        : "name@tkmce.ac.in"
-                  }
+                  placeholder={selectedPortal === "admin" ? "admin" : "name@tkmce.ac.in"}
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
