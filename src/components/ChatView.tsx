@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,7 +23,7 @@ interface ChatViewProps {
   fullscreen?: boolean;
 }
 
-export function ChatView({
+function ChatView({
   activeConv,
   user,
   messages,
@@ -35,10 +35,16 @@ export function ChatView({
   fullscreen = false,
 }: ChatViewProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  // Restore focus to the input after re-renders to prevent mobile keyboard dismissal
+  useEffect(() => {
+    inputRef.current?.focus();
+  });
 
   const partnerName = activeConv
     ? user.role === "student"
@@ -87,6 +93,7 @@ export function ChatView({
         ) : (
           <form onSubmit={onSend} className="flex gap-2">
             <Input
+              ref={inputRef}
               value={input}
               onChange={(e) => onInputChange(e.target.value)}
               placeholder="Type a message..."
@@ -105,3 +112,5 @@ export function ChatView({
     </div>
   );
 }
+
+export default memo(ChatView);

@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/EmptyState";
 import { MessageBubble } from "@/components/MessageBubble";
 import { ConversationList } from "@/components/ConversationList";
-import { ChatView } from "@/components/ChatView";
+import ChatView from "@/components/ChatView";
 import {
   getMessages,
   listConversations,
@@ -160,33 +160,36 @@ export default function Messages() {
       : activeConv.studentName
     : "";
 
-  const handleInputChange = (value: string) => {
+  const handleInputChange = useCallback((value: string) => {
     setInput(value);
-  };
+  }, []);
 
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim() || !activeConv || !user.id || !activeConv.canSend) return;
+  const handleSend = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!input.trim() || !activeConv || !user.id || !activeConv.canSend) return;
 
-    const text = input.trim();
-    setInput("");
-    setSending(true);
-    try {
-      const newMsg = await sendMessage(user.id, activeConv.id, text);
-      setMsgList((prev) =>
-        prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]
-      );
-      setAllMessages((prev) =>
-        prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]
-      );
-      void broadcastMessage(newMsg);
-    } catch (err) {
-      void toast.error(err instanceof Error ? err.message : "Failed to send message");
-      setInput(text);
-    } finally {
-      setSending(false);
-    }
-  };
+      const text = input.trim();
+      setInput("");
+      setSending(true);
+      try {
+        const newMsg = await sendMessage(user.id, activeConv.id, text);
+        setMsgList((prev) =>
+          prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]
+        );
+        setAllMessages((prev) =>
+          prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]
+        );
+        void broadcastMessage(newMsg);
+      } catch (err) {
+        void toast.error(err instanceof Error ? err.message : "Failed to send message");
+        setInput(text);
+      } finally {
+        setSending(false);
+      }
+    },
+    [input, activeConv, user.id, sendMessage, setMsgList, setAllMessages, broadcastMessage, toast]
+  );
 
   // Mobile fullscreen chat overlay component
   const MobileChat = () => {

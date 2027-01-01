@@ -6,6 +6,8 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     clearMocks: true,
+    include: ["src/**/*.{test,spec}.?(c|m)[jt]s?(x)"],
+    exclude: ["e2e-tests/**", "node_modules/**", "dist/**", "build/**"],
   },
   resolve: {
     alias: {

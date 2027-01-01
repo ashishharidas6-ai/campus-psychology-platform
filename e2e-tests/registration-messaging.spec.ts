@@ -48,8 +48,8 @@ test("register a new student and verify they appear in the admin portal", async 
 
   // Verify the newly registered student appears in the Registered Users list
   await expect(page.getByText("Registered Users")).toBeVisible();
-  await expect(page.getByText("New Student")).toBeVisible();
-  await expect(page.getByText("newstudent@tkmce.ac.in")).toBeVisible();
+  await expect(page.getByText("New Student").first()).toBeVisible();
+  await expect(page.getByText("newstudent@tkmce.ac.in").first()).toBeVisible();
 });
 
 test("student can message a counselor without an active booking", async ({ page }) => {
