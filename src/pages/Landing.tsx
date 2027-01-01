@@ -62,7 +62,7 @@ export default function Landing() {
         navigate("/admin");
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Email or password is incorrect";
+      const msg = err instanceof Error ? err.message : "ID or password is incorrect";
       setErrorMsg(msg);
       toast.error(msg);
     } finally {
@@ -242,7 +242,11 @@ export default function Landing() {
 
             <div className="space-y-1.5">
               <Label htmlFor="login-email" className="text-xs font-semibold text-slate-700">
-                {selectedPortal === "admin" ? "Admin ID" : "Campus Email"}
+                {selectedPortal === "admin"
+                  ? "Admin ID"
+                  : selectedPortal === "counselor"
+                  ? "Counselor Id"
+                  : "Campus Email"}
               </Label>
               <div className="relative">
                 <Mail className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
@@ -250,7 +254,13 @@ export default function Landing() {
                   id="login-email"
                   type="text"
                   autoComplete="username"
-                  placeholder={selectedPortal === "admin" ? "admin" : "name@tkmce.ac.in"}
+                  placeholder={
+                    selectedPortal === "admin"
+                      ? "admin"
+                      : selectedPortal === "counselor"
+                      ? "counselor-id"
+                      : "name@tkmce.ac.in"
+                  }
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
