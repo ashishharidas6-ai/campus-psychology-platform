@@ -107,4 +107,18 @@ test("admin can invite a counselor and clean database starts with only admin", a
   await page.goto("/emergency");
   await expect(page.getByText("Campus Counselors (0)")).toBeVisible();
   await expect(page.getByText("Dr. Test Counselor")).not.toBeVisible();
+
+  // Re-add the removed counselor to the roster from the Admin Console
+  await page.goto("/admin");
+  await expect(page.getByText("Not on Roster (1)")).toBeVisible();
+  await page.getByRole("button", { name: "Re-add Dr. Test Counselor to roster" }).click();
+  await page.getByRole("textbox", { name: "Phone number to re-add Dr. Test Counselor" }).fill("+91 90000 11111");
+  await page.getByRole("button", { name: "Confirm re-adding Dr. Test Counselor to roster" }).click();
+  await expect(page.getByText("+91 90000 11111")).toBeVisible();
+
+  // Verify the counselor reappears on Emergency Help with the new phone number
+  await page.goto("/emergency");
+  await expect(page.getByText("Campus Counselors (1)")).toBeVisible();
+  await expect(page.getByText("Dr. Test Counselor")).toBeVisible();
+  await expect(page.getByText("+91 90000 11111")).toBeVisible();
 });

@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { FormField } from "@/components/FormField";
 import { ConfirmationDialog } from "@/components/ConfirmationDialog";
 import {
+  addCounselorToRoster,
   getAdminSummary,
   inviteCounselor,
   listResources,
@@ -50,6 +51,9 @@ export default function Admin() {
   const [editingPhone, setEditingPhone] = useState("");
   const [savingPhone, setSavingPhone] = useState(false);
   const [rosterToRemove, setRosterToRemove] = useState<RosterEntry | null>(null);
+  const [readdingCounselorId, setReaddingCounselorId] = useState<string | null>(null);
+  const [readdPhone, setReaddPhone] = useState("");
+  const [readding, setReadding] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!user.id) return;
@@ -177,6 +181,31 @@ export default function Admin() {
       toast.error(err instanceof Error ? err.message : "Failed to remove counselor from roster");
     }
   };
+
+  const handleReaddToRoster = async (counselor: PublicUser) => {
+    if (!user.id) return;
+    const cleanPhone = readdPhone.trim();
+    if (!cleanPhone) {
+      toast.error("Phone number is required to add a counselor to the roster.");
+      return;
+    }
+    setReadding(true);
+    try {
+      await addCounselorToRoster(user.id, counselor.id, cleanPhone);
+      toast.success(`${counselor.name} added back to the roster`);
+      setReaddingCounselorId(null);
+      setReaddPhone("");
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to add counselor to roster");
+    } finally {
+      setReadding(false);
+    }
+  };
+
+  const offRosterCounselors = usersList.filter(
+    (u) => u.role === "counselor" && !rosterList.some((r) => r.counselorId === u.id)
+  );
 
   const handleResetDemo = async () => {
     if (!user.id) return;
@@ -350,6 +379,96 @@ export default function Admin() {
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {offRosterCounselors.length > 0 && (
+            <div className="mt-5 pt-5 border-t border-[#D4E4E1]">
+              <h4 className="text-sm font-semibold text-[#1B2F3A] mb-1">
+                Not on Roster ({offRosterCounselors.length})
+              </h4>
+              <p className="text-xs text-slate-600 mb-3">
+                Re-add removed counselors with a contact phone number to list them on Emergency Help again.
+              </p>
+              <div className="space-y-3">
+                {offRosterCounselors.map((counselor) => {
+                  const isReadding = readdingCounselorId === counselor.id;
+                  return (
+                    <div
+                      key={counselor.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-dashed border-[#D4E4E1] bg-white"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold text-[#1B2F3A] text-sm">{counselor.name}</p>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          {counselor.department ? `${counselor.department} • ` : ""}
+                          {counselor.email}
+                        </p>
+                        {isReadding && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              handleReaddToRoster(counselor);
+                            }}
+                            className="flex flex-wrap items-center gap-2 mt-2"
+                          >
+                            <Input
+                              type="tel"
+                              value={readdPhone}
+                              onChange={(e) => setReaddPhone(e.target.value)}
+                              placeholder="+91 98765 43210"
+                              aria-label={`Phone number to re-add ${counselor.name}`}
+                              className="h-8 w-48 rounded-lg border-[#D4E4E1] bg-white text-sm"
+                              autoFocus
+                              disabled={readding}
+                            />
+                            <Button
+                              type="submit"
+                              size="sm"
+                              disabled={readding}
+                              className="h-8 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white px-2.5"
+                              aria-label={`Confirm re-adding ${counselor.name} to roster`}
+                            >
+                              <Check className="w-3.5 h-3.5 mr-1" />
+                              Add
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={readding}
+                              onClick={() => {
+                                setReaddingCounselorId(null);
+                                setReaddPhone("");
+                              }}
+                              className="h-8 rounded-lg border-[#D4E4E1] px-2.5"
+                            >
+                              <X className="w-3.5 h-3.5 mr-1" />
+                              Cancel
+                            </Button>
+                          </form>
+                        )}
+                      </div>
+                      {!isReadding && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setReaddingCounselorId(counselor.id);
+                            setReaddPhone("");
+                          }}
+                          className="border-[#D4E4E1] text-[#0F766E] hover:text-[#115E59] hover:bg-teal-50 rounded-lg shrink-0"
+                          aria-label={`Re-add ${counselor.name} to roster`}
+                        >
+                          <UserPlus className="w-3.5 h-3.5 mr-1.5" />
+                          Re-add to roster
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </CardContent>

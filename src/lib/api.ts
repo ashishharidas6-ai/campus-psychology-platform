@@ -1947,6 +1947,59 @@ export async function removeRosterEntry(
   });
 }
 
+export async function addCounselorToRoster(
+  adminId: string,
+  counselorId: string,
+  phone: string
+): Promise<RosterEntry> {
+  const cleanPhone = phone.trim();
+  if (!cleanPhone) {
+    throw new ApiError("Validation", "Phone number is required.");
+  }
+
+  return withTransaction(["users", "roster", "audit"], (draft) => {
+    requireRole(draft.users, adminId, ["admin"]);
+    const counselor = draft.users.find(
+      (u) => u.id === counselorId && u.role === "counselor"
+    );
+    if (!counselor) {
+      throw new ApiError("NotFound", "Counselor account not found.");
+    }
+    const alreadyOnRoster = draft.roster.some(
+      (r) => r.counselorId === counselorId
+    );
+    if (alreadyOnRoster) {
+      throw new ApiError("Conflict", "Counselor is already on the roster.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const entry: RosterEntry = {
+      id: makeId("roster"),
+      counselorId: counselor.id,
+      name: counselor.name,
+      phone: cleanPhone,
+      email: counselor.email,
+      department: counselor.department,
+      onDuty: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    draft.roster.push(entry);
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: adminId,
+      action: "roster_added",
+      entityType: "roster",
+      entityId: entry.id,
+      at: nowIso,
+    });
+
+    return entry;
+  });
+}
+
 export function formatPrivacyCount(count: number): string {
   return count < 5 ? "Fewer than 5" : String(count);
 }
