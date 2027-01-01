@@ -141,7 +141,7 @@ export default function Messages() {
     if (unreadFromPartner.length > 0) {
       const markAndBroadcast = async () => {
         for (const msg of unreadFromPartner) {
-          await markMessageRead(msg.id, user.id);
+          await markMessageRead(msg.id, user.id).catch(() => {});
           void broadcastRead(msg.id);
         }
       };

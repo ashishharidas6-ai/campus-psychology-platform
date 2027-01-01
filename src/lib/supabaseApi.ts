@@ -2489,7 +2489,8 @@ export async function markMessageRead(
     .single();
 
   if (!users) {
-    throw new ApiError("NotAuthorized", "Authentication required.");
+    // User may exist only in the local store; message-read sync is best-effort.
+    return;
   }
 
   const nowIso = new Date().toISOString();
