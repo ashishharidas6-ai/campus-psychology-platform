@@ -96,4 +96,15 @@ test("admin can invite a counselor and clean database starts with only admin", a
   await expect(page.getByText("counselor@tkmce.ac.in")).toBeVisible();
   await expect(page.getByText("+91 91234 56789")).toBeVisible();
   await expect(page.getByText("Emergency helpline numbers placeholder")).toBeVisible();
+
+  // Remove the counselor from the roster in the Admin Console
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "Remove Dr. Test Counselor from roster" }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByText("No counselors added yet.")).toBeVisible();
+
+  // Verify the counselor no longer appears on the Emergency Help page
+  await page.goto("/emergency");
+  await expect(page.getByText("Campus Counselors (0)")).toBeVisible();
+  await expect(page.getByText("Dr. Test Counselor")).not.toBeVisible();
 });

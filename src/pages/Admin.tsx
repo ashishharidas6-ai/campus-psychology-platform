@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { UserPlus, ShieldAlert, FileText, CheckCircle2, RotateCcw, Pencil, Check, X } from "lucide-react";
+import { UserPlus, ShieldAlert, FileText, CheckCircle2, RotateCcw, Pencil, Check, X, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import {
   listResources,
   listRoster,
   listUsers,
+  removeRosterEntry,
   resetDemoData,
   setResourcePublished,
   setRosterEntry,
@@ -48,6 +49,7 @@ export default function Admin() {
   const [editingRosterId, setEditingRosterId] = useState<string | null>(null);
   const [editingPhone, setEditingPhone] = useState("");
   const [savingPhone, setSavingPhone] = useState(false);
+  const [rosterToRemove, setRosterToRemove] = useState<RosterEntry | null>(null);
 
   const loadData = useCallback(async () => {
     if (!user.id) return;
@@ -157,6 +159,22 @@ export default function Admin() {
       toast.error(err instanceof Error ? err.message : "Failed to update phone number");
     } finally {
       setSavingPhone(false);
+    }
+  };
+
+  const handleRemoveRoster = async () => {
+    if (!user.id || !rosterToRemove) return;
+    try {
+      await removeRosterEntry(user.id, rosterToRemove.id);
+      toast.success(`${rosterToRemove.name} removed from the roster`);
+      if (editingRosterId === rosterToRemove.id) {
+        setEditingRosterId(null);
+        setEditingPhone("");
+      }
+      setRosterToRemove(null);
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to remove counselor from roster");
     }
   };
 
@@ -317,6 +335,17 @@ export default function Admin() {
                         onCheckedChange={() => handleToggleRoster(item)}
                         aria-label={`Toggle on-duty status for ${item.name}`}
                       />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setRosterToRemove(item)}
+                        className="h-8 px-2 text-xs text-rose-700 hover:text-rose-800 hover:bg-rose-50 rounded-lg"
+                        aria-label={`Remove ${item.name} from roster`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5 mr-1" />
+                        Remove
+                      </Button>
                     </div>
                   </div>
                 );
@@ -495,6 +524,23 @@ export default function Admin() {
         cancelLabel="Cancel"
         variant="destructive"
         onConfirm={handleResetDemo}
+      />
+
+      <ConfirmationDialog
+        open={rosterToRemove !== null}
+        onOpenChange={(open) => {
+          if (!open) setRosterToRemove(null);
+        }}
+        title="Remove counselor from roster?"
+        description={
+          rosterToRemove
+            ? `Remove ${rosterToRemove.name} from the On-Duty Emergency Roster? They will no longer appear on the Emergency Help page.`
+            : ""
+        }
+        confirmLabel="Remove"
+        cancelLabel="Cancel"
+        variant="destructive"
+        onConfirm={handleRemoveRoster}
       />
     </div>
   );

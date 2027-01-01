@@ -1925,6 +1925,28 @@ export async function updateRosterPhone(
   });
 }
 
+export async function removeRosterEntry(
+  adminId: string,
+  entryId: string
+): Promise<void> {
+  return withTransaction(["users", "roster", "audit"], (draft) => {
+    requireRole(draft.users, adminId, ["admin"]);
+    const index = draft.roster.findIndex((r) => r.id === entryId);
+    if (index === -1) throw new ApiError("NotFound", "Roster entry not found.");
+
+    draft.roster.splice(index, 1);
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: adminId,
+      action: "roster_removed",
+      entityType: "roster",
+      entityId: entryId,
+      at: new Date().toISOString(),
+    });
+  });
+}
+
 export function formatPrivacyCount(count: number): string {
   return count < 5 ? "Fewer than 5" : String(count);
 }
