@@ -2076,7 +2076,6 @@ export async function inviteCounselor(
     role: "counselor",
     name: name.trim(),
     email: normalizedEmail,
-    department: "Clinical Counseling",
     password_hash: passwordHash,
     salt,
     must_change_password: false,

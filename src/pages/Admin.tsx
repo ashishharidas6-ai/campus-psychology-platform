@@ -43,7 +43,6 @@ export default function Admin() {
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [invitePhone, setInvitePhone] = useState("");
-  const [inviteDepartment, setInviteDepartment] = useState("");
   const [invitePassword, setInvitePassword] = useState("");
   const [inviting, setInviting] = useState(false);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
@@ -90,14 +89,12 @@ export default function Admin() {
         inviteName,
         inviteEmail,
         invitePassword,
-        invitePhone,
-        inviteDepartment
+        invitePhone
       );
       toast.success(`Counselor ${inviteName} invited successfully`);
       setInviteName("");
       setInviteEmail("");
       setInvitePhone("");
-      setInviteDepartment("");
       setInvitePassword("");
       await loadData();
     } catch (err) {
@@ -291,9 +288,6 @@ export default function Admin() {
                         <ShieldAlert className="w-4 h-4 text-teal-700 shrink-0" />
                         <span className="font-semibold text-[#1B2F3A]">{item.name}</span>
                       </div>
-                      {item.department && (
-                        <p className="text-xs text-slate-600 mt-0.5">{item.department}</p>
-                      )}
                       {isEditing ? (
                         <form
                           onSubmit={(e) => {
@@ -401,7 +395,6 @@ export default function Admin() {
                       <div className="flex-1 min-w-0">
                         <p className="font-semibold text-[#1B2F3A] text-sm">{counselor.name}</p>
                         <p className="text-xs text-slate-600 mt-0.5">
-                          {counselor.department ? `${counselor.department} • ` : ""}
                           {counselor.email}
                         </p>
                         {isReadding && (
@@ -486,7 +479,7 @@ export default function Admin() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleInvite} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField label="Counselor Name" id="counselor-name" required>
                 <Input
                   id="counselor-name"
@@ -514,15 +507,6 @@ export default function Admin() {
                   onChange={(e) => setInvitePhone(e.target.value)}
                   placeholder="+91 98765 43210"
                   required
-                  className="bg-white border-[#D4E4E1] rounded-xl"
-                />
-              </FormField>
-              <FormField label="Department / Specialization" id="counselor-department">
-                <Input
-                  id="counselor-department"
-                  value={inviteDepartment}
-                  onChange={(e) => setInviteDepartment(e.target.value)}
-                  placeholder="Clinical Psychology"
                   className="bg-white border-[#D4E4E1] rounded-xl"
                 />
               </FormField>

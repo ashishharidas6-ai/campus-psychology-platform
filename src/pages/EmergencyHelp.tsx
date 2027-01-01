@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Phone, ShieldAlert, ArrowLeft, UserCheck, Mail, Building2 } from "lucide-react";
+import { Phone, ShieldAlert, ArrowLeft, UserCheck, Mail } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -116,12 +116,6 @@ export default function EmergencyHelp() {
                             {c.onDuty ? "On Duty" : "Off Duty"}
                           </Badge>
                         </div>
-                        {c.department && (
-                          <p className="text-xs text-slate-600 flex items-center gap-1.5">
-                            <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span>{c.department}</span>
-                          </p>
-                        )}
                         {c.email && (
                           <p className="text-xs text-slate-600 flex items-center gap-1.5">
                             <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
