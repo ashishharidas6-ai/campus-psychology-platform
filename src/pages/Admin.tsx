@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { UserPlus, ShieldAlert, FileText, CheckCircle2, RotateCcw } from "lucide-react";
+import { UserPlus, ShieldAlert, FileText, CheckCircle2, RotateCcw, Pencil, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,7 @@ import {
   resetDemoData,
   setResourcePublished,
   setRosterEntry,
+  updateRosterPhone,
 } from "@/lib/api";
 import { getCurrentUser, signOut, type PublicUser } from "@/lib/auth";
 import { subscribeToStore } from "@/lib/store";
@@ -44,6 +45,9 @@ export default function Admin() {
   const [invitePassword, setInvitePassword] = useState("");
   const [inviting, setInviting] = useState(false);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [editingRosterId, setEditingRosterId] = useState<string | null>(null);
+  const [editingPhone, setEditingPhone] = useState("");
+  const [savingPhone, setSavingPhone] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!user.id) return;
@@ -125,6 +129,37 @@ export default function Admin() {
     }
   };
 
+  const startEditingPhone = (entry: RosterEntry) => {
+    setEditingRosterId(entry.id);
+    setEditingPhone(entry.phone || "");
+  };
+
+  const cancelEditingPhone = () => {
+    setEditingRosterId(null);
+    setEditingPhone("");
+  };
+
+  const handleSavePhone = async (entry: RosterEntry) => {
+    if (!user.id) return;
+    const cleanPhone = editingPhone.trim();
+    if (!cleanPhone) {
+      toast.error("Phone number cannot be empty.");
+      return;
+    }
+    setSavingPhone(true);
+    try {
+      await updateRosterPhone(user.id, entry.id, cleanPhone);
+      toast.success(`Updated phone number for ${entry.name}`);
+      setEditingRosterId(null);
+      setEditingPhone("");
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update phone number");
+    } finally {
+      setSavingPhone(false);
+    }
+  };
+
   const handleResetDemo = async () => {
     if (!user.id) return;
     try {
@@ -197,36 +232,95 @@ export default function Admin() {
             </p>
           ) : (
             <div className="space-y-3">
-              {rosterList.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 p-4 rounded-xl border border-[#D4E4E1] bg-[#EEF5F4]/40"
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <ShieldAlert className="w-4 h-4 text-teal-700" />
-                      <span className="font-semibold text-[#1B2F3A]">{item.name}</span>
+              {rosterList.map((item) => {
+                const isEditing = editingRosterId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-[#D4E4E1] bg-[#EEF5F4]/40"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <ShieldAlert className="w-4 h-4 text-teal-700 shrink-0" />
+                        <span className="font-semibold text-[#1B2F3A]">{item.name}</span>
+                      </div>
+                      {item.department && (
+                        <p className="text-xs text-slate-600 mt-0.5">{item.department}</p>
+                      )}
+                      {isEditing ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleSavePhone(item);
+                          }}
+                          className="flex flex-wrap items-center gap-2 mt-2"
+                        >
+                          <Input
+                            type="tel"
+                            value={editingPhone}
+                            onChange={(e) => setEditingPhone(e.target.value)}
+                            placeholder="+91 98765 43210"
+                            aria-label={`Phone number for ${item.name}`}
+                            className="h-8 w-48 rounded-lg border-[#D4E4E1] bg-white text-sm"
+                            autoFocus
+                            disabled={savingPhone}
+                          />
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={savingPhone}
+                            className="h-8 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white px-2.5"
+                            aria-label={`Save phone number for ${item.name}`}
+                          >
+                            <Check className="w-3.5 h-3.5 mr-1" />
+                            Save
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={savingPhone}
+                            onClick={cancelEditingPhone}
+                            className="h-8 rounded-lg border-[#D4E4E1] px-2.5"
+                            aria-label={`Cancel editing phone number for ${item.name}`}
+                          >
+                            <X className="w-3.5 h-3.5 mr-1" />
+                            Cancel
+                          </Button>
+                        </form>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2 mt-1">
+                          <p className="text-xs text-slate-600">
+                            {item.phone || "No phone number added"}
+                            {item.email ? ` • ${item.email}` : ""}
+                          </p>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => startEditingPhone(item)}
+                            className="h-6 px-2 text-xs text-[#0F766E] hover:text-[#115E59] hover:bg-teal-50 rounded-md"
+                            aria-label={`Edit phone number for ${item.name}`}
+                          >
+                            <Pencil className="w-3 h-3 mr-1" />
+                            Edit phone
+                          </Button>
+                        </div>
+                      )}
                     </div>
-                    {item.department && (
-                      <p className="text-xs text-slate-600 mt-0.5">{item.department}</p>
-                    )}
-                    <p className="text-xs text-slate-600 mt-1">
-                      {item.phone || "No phone number added"}
-                      {item.email ? ` • ${item.email}` : ""}
-                    </p>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-xs font-medium text-slate-600">
+                        {item.onDuty ? "On Duty" : "Off Duty"}
+                      </span>
+                      <Switch
+                        checked={item.onDuty}
+                        onCheckedChange={() => handleToggleRoster(item)}
+                        aria-label={`Toggle on-duty status for ${item.name}`}
+                      />
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-medium text-slate-600">
-                      {item.onDuty ? "On Duty" : "Off Duty"}
-                    </span>
-                    <Switch
-                      checked={item.onDuty}
-                      onCheckedChange={() => handleToggleRoster(item)}
-                      aria-label={`Toggle on-duty status for ${item.name}`}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>

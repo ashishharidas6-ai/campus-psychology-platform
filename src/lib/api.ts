@@ -1893,6 +1893,38 @@ export async function setRosterEntry(
   });
 }
 
+export async function updateRosterPhone(
+  adminId: string,
+  entryId: string,
+  phone: string
+): Promise<RosterEntry> {
+  const cleanPhone = phone.trim();
+  if (!cleanPhone) {
+    throw new ApiError("Validation", "Phone number is required.");
+  }
+
+  return withTransaction(["users", "roster", "audit"], (draft) => {
+    requireRole(draft.users, adminId, ["admin"]);
+    const entry = draft.roster.find((r) => r.id === entryId);
+    if (!entry) throw new ApiError("NotFound", "Roster entry not found.");
+
+    const nowIso = new Date().toISOString();
+    entry.phone = cleanPhone;
+    entry.updatedAt = nowIso;
+
+    draft.audit.push({
+      id: makeId("audit"),
+      actorId: adminId,
+      action: "roster_phone_updated",
+      entityType: "roster",
+      entityId: entryId,
+      at: nowIso,
+    });
+
+    return entry;
+  });
+}
+
 export function formatPrivacyCount(count: number): string {
   return count < 5 ? "Fewer than 5" : String(count);
 }

@@ -82,12 +82,18 @@ test("admin can invite a counselor and clean database starts with only admin", a
   await expect(page.getByText("Registered Users (2)")).toBeVisible();
   await expect(page.getByText("Dr. Test Counselor").first()).toBeVisible();
 
-  // Verify the counselor's details and phone appear on the Emergency Help page
+  // Edit the counselor's phone number inline in the On-Duty Roster
+  await page.getByRole("button", { name: "Edit phone number for Dr. Test Counselor" }).click();
+  await page.getByRole("textbox", { name: "Phone number for Dr. Test Counselor" }).fill("+91 91234 56789");
+  await page.getByRole("button", { name: "Save phone number for Dr. Test Counselor" }).click();
+  await expect(page.getByText("+91 91234 56789")).toBeVisible();
+
+  // Verify the counselor's updated phone and details appear on the Emergency Help page
   await page.goto("/emergency");
   await expect(page.getByText("Campus Counselors (1)")).toBeVisible();
   await expect(page.getByText("Dr. Test Counselor")).toBeVisible();
   await expect(page.getByText("Clinical Psychology")).toBeVisible();
   await expect(page.getByText("counselor@tkmce.ac.in")).toBeVisible();
-  await expect(page.getByText("+91 98765 43210")).toBeVisible();
+  await expect(page.getByText("+91 91234 56789")).toBeVisible();
   await expect(page.getByText("Emergency helpline numbers placeholder")).toBeVisible();
 });
