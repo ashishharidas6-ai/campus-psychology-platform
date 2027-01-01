@@ -119,4 +119,12 @@ test("admin can invite a counselor and clean database starts with only admin", a
   await expect(page.getByText("Campus Counselors (1)")).toBeVisible();
   await expect(page.getByText("Dr. Test Counselor")).toBeVisible();
   await expect(page.getByText("+91 90000 11111")).toBeVisible();
+
+  // Verify audit log history records the roster actions in the Admin Console
+  await page.goto("/admin");
+  await expect(page.getByText(/Audit Log History/)).toBeVisible();
+  await expect(page.getByText("roster added")).toBeVisible();
+  await expect(page.getByText("roster removed")).toBeVisible();
+  await expect(page.getByText("roster phone updated")).toBeVisible();
+  await expect(page.getByText("counselor invited")).toBeVisible();
 });

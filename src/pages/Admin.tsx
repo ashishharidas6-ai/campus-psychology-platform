@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { UserPlus, ShieldAlert, FileText, CheckCircle2, RotateCcw, Pencil, Check, X, Trash2 } from "lucide-react";
+import { UserPlus, ShieldAlert, FileText, CheckCircle2, RotateCcw, Pencil, Check, X, Trash2, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import {
   addCounselorToRoster,
   getAdminSummary,
   inviteCounselor,
+  listAuditEvents,
   listResources,
   listRoster,
   listUsers,
@@ -22,7 +23,8 @@ import {
 } from "@/lib/api";
 import { getCurrentUser, signOut, type PublicUser } from "@/lib/auth";
 import { subscribeToStore } from "@/lib/store";
-import type { Resource, RosterEntry } from "@/data/sampleData";
+import { formatISTDateTime } from "@/lib/time";
+import type { AuditEvent, Resource, RosterEntry } from "@/data/sampleData";
 import { toast } from "sonner";
 
 export default function Admin() {
@@ -39,6 +41,7 @@ export default function Admin() {
   const [usersList, setUsersList] = useState<PublicUser[]>([]);
   const [resourcesList, setResourcesList] = useState<Resource[]>([]);
   const [rosterList, setRosterList] = useState<RosterEntry[]>([]);
+  const [auditList, setAuditList] = useState<AuditEvent[]>([]);
 
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
@@ -57,16 +60,18 @@ export default function Admin() {
   const loadData = useCallback(async () => {
     if (!user.id) return;
     try {
-      const [sumData, uData, rData, rosterData] = await Promise.all([
+      const [sumData, uData, rData, rosterData, auditData] = await Promise.all([
         getAdminSummary(user.id),
         listUsers(user.id),
         listResources(user.id),
         listRoster(),
+        listAuditEvents(user.id),
       ]);
       setSummary(sumData);
       setUsersList(uData);
       setResourcesList(rData);
       setRosterList(rosterData);
+      setAuditList(auditData);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load admin console");
     }
@@ -615,6 +620,56 @@ export default function Admin() {
               </div>
             ))}
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Audit Log History */}
+      <Card className="rounded-2xl border-[#D4E4E1] shadow-sm">
+        <CardHeader>
+          <CardTitle className="text-lg font-heading text-[#1B2F3A] flex items-center gap-2">
+            <History className="w-4 h-4 text-teal-700" />
+            Audit Log History ({auditList.length})
+          </CardTitle>
+          <CardDescription className="text-slate-600 text-sm">
+            Most recent administrative, roster, booking, and authentication events
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {auditList.length === 0 ? (
+            <p className="text-sm text-slate-500 py-4 text-center">
+              No audit events recorded yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#D4E4E1] max-h-96 overflow-y-auto">
+              {auditList.map((event) => {
+                const actor = usersList.find((u) => u.id === event.actorId);
+                const actionLabel = event.action.replace(/_/g, " ");
+                return (
+                  <div
+                    key={event.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium text-[#1B2F3A] capitalize">
+                          {actionLabel}
+                        </span>
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#EEF5F4] text-teal-800 border border-[#D4E4E1] capitalize">
+                          {event.entityType}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        By {actor ? actor.name : event.actorId}
+                      </p>
+                    </div>
+                    <span className="text-xs text-slate-500 shrink-0">
+                      {formatISTDateTime(event.at)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </CardContent>
       </Card>
 

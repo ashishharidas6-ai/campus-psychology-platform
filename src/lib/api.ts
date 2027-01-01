@@ -1,4 +1,5 @@
 import type {
+  AuditEvent,
   Booking,
   Conversation,
   DocumentItem,
@@ -2013,6 +2014,18 @@ export async function getAdminSummary(adminId: string) {
     publishedResources: formatPrivacyCount(resources.filter((r) => r.published).length),
     onDutyCount: formatPrivacyCount(roster.filter((r) => r.onDuty).length),
   };
+}
+
+export async function listAuditEvents(
+  adminId: string,
+  limit = 50
+): Promise<AuditEvent[]> {
+  const users = await readCollection("users");
+  requireRole(users, adminId, ["admin"]);
+  const audit = await readCollection("audit");
+  return [...audit]
+    .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
+    .slice(0, limit);
 }
 
 export async function resetDemoData(adminId: string): Promise<void> {
