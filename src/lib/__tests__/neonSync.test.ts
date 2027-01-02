@@ -487,9 +487,10 @@ describe("neonSync mapper functions", () => {
       const [query, ...params] = mockSql.mock.calls[0];
       expect(query).toContain('INSERT INTO "message_reads"');
       expect(query).toContain("ON CONFLICT (message_id, user_id)");
-      expect(params[0]).toBe("msg-1");
-      expect(params[1]).toBe("user-1");
-      expect(params[2]).toBe("2024-01-15T10:31:00Z");
+      expect(params[0]).toBe("msg-1:user-1");
+      expect(params[1]).toBe("msg-1");
+      expect(params[2]).toBe("user-1");
+      expect(params[3]).toBe("2024-01-15T10:31:00Z");
     });
   });
 
@@ -500,17 +501,18 @@ describe("neonSync mapper functions", () => {
       const [query, ...params] = mockSql.mock.calls[0];
       expect(query).toContain('INSERT INTO "user_presence"');
       expect(query).toContain("ON CONFLICT (user_id)");
-      expect(params[0]).toBe("user-1");
-      expect(params[1]).toBe("online");
-      expect(params[2]).toBe("2024-01-15T10:30:00Z");
+      expect(params[0]).toBe("presence:user-1");
+      expect(params[1]).toBe("user-1");
+      expect(params[2]).toBe("online");
       expect(params[3]).toBe("2024-01-15T10:30:00Z");
+      expect(params[4]).toBe("2024-01-15T10:30:00Z");
     });
 
     it("handles null lastSeenAt", async () => {
       await syncUserPresence("user-1", "offline", null, "2024-01-15T11:00:00Z");
 
       const [, ...params] = mockSql.mock.calls[0];
-      expect(params[2]).toBeNull();
+      expect(params[3]).toBeNull();
     });
   });
 

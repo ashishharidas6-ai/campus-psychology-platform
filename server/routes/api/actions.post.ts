@@ -80,7 +80,7 @@ export default defineHandler(async (event) => {
         )
         VALUES (
           ${userId}, 'counselor', ${name}, ${email}, 'Counseling Services',
-          ${passwordHash}, ${salt}, true, 0, NULL, ${nowIso}, ${nowIso}
+          ${passwordHash}, ${salt}, false, 0, NULL, ${nowIso}, ${nowIso}
         )
       `;
 

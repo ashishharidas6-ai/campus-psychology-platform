@@ -2095,8 +2095,9 @@ export async function inviteCounselor(
 
   const createdUser = toUserFromDb(inserted as DbUser);
 
+  const rosterId = makeId("roster");
   await supabase.from("roster").insert({
-    id: makeId("roster"),
+    id: rosterId,
     counselor_id: createdUser.id,
     name: createdUser.name,
     phone: cleanPhone,
@@ -2116,7 +2117,7 @@ export async function inviteCounselor(
 
   void syncUser(createdUser);
   void syncRosterEntry({
-    id: makeId("roster"),
+    id: rosterId,
     counselorId: createdUser.id,
     name: createdUser.name,
     phone: cleanPhone,
