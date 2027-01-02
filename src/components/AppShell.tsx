@@ -191,7 +191,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {/* Top Header */}
           <header className="sticky top-0 z-20 bg-background/95 backdrop-blur-sm border-b border-border px-4 md:px-8 h-16 flex items-center justify-between">
             <div className="flex items-center gap-2 md:hidden min-w-0">
-              <ThemeToggle />
               <Brain className="w-5 h-5 text-teal-700 shrink-0" />
               <span className="font-heading font-semibold text-sm text-foreground truncate">
                 Campus Psychology Platform

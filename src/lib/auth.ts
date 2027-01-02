@@ -140,6 +140,15 @@ export async function signIn(loginId: string, password: string): Promise<PublicU
     }
   }
 
+  if (!target.passwordHash) {
+    throw new AuthError(
+      "Validation",
+      target.role === "student"
+        ? "This student account uses Google sign-in (@tkmce.ac.in). Use 'Continue with Google' to sign in."
+        : "No password is set for this account. Ask the admin to reset it."
+    );
+  }
+
   const valid = await verifyPassword(password, target.salt, target.passwordHash);
 
   const pubUser = await withTransaction(["users", "audit"], async (draft) => {
@@ -317,6 +326,119 @@ export async function signInWithGoogle(): Promise<void> {
   }
 }
 
+/**
+ * Make sure a campus user who signed in with Google exists in the Neon server
+ * and in the local store. The admin portal, audit log and permission checks
+ * read from these stores, so the user must be present there too.
+ */
+async function syncCampusUserWithServerAndLocal(
+  existing: PublicUser,
+  authUserId: string
+): Promise<PublicUser> {
+  const email = existing.email.trim().toLowerCase();
+  const nameParts = (existing.name || "").trim().split(/\s+/).filter(Boolean);
+  const firstname = (existing.firstname || nameParts[0] || email.split("@")[0]).trim();
+  const lastname = (
+    existing.lastname ||
+    (nameParts.length > 1 ? nameParts.slice(1).join(" ") : "Student")
+  ).trim();
+  const year = existing.year ?? 1;
+  const semester = existing.semester ?? 1;
+  const batch = (existing.batch || existing.department || "General").trim();
+  const avatarUrl = existing.avatarUrl;
+  const targetId = existing.id || authUserId;
+
+  let serverUser: PublicUser | null = null;
+  if (isServerSyncEnabled()) {
+    try {
+      const res = await fetch("/api/auth/register-student", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: targetId,
+          email,
+          firstname,
+          lastname,
+          year,
+          semester,
+          batch,
+          avatarUrl,
+          action: "student_registered",
+        }),
+      });
+      if (res.ok) {
+        serverUser = (await res.json()) as PublicUser;
+      }
+    } catch (err) {
+      console.warn("[auth] Server user sync failed:", err);
+    }
+  }
+
+  // Keep the Supabase profile row in step for future Google lookups.
+  try {
+    await upsertStudentProfile({
+      id: targetId,
+      email,
+      firstname,
+      lastname,
+      year,
+      semester,
+      batch,
+      avatarUrl,
+    });
+  } catch (err) {
+    console.warn("[auth] Supabase profile sync failed:", err);
+  }
+
+  const authoritative = serverUser || existing;
+  const nowIso = new Date().toISOString();
+
+  const localPub = await withTransaction(["users", "audit"], async (draft) => {
+    let user = draft.users.find(
+      (u) => u.id === authoritative.id || u.email.toLowerCase() === email
+    );
+    if (!user) {
+      user = {
+        id: authoritative.id,
+        role: authoritative.role,
+        name: authoritative.name || `${firstname} ${lastname}`.trim(),
+        email,
+        department: authoritative.department || `Batch ${batch} • Year ${year}`,
+        firstname,
+        lastname,
+        year,
+        semester,
+        batch,
+        registrationCompleted: true,
+        avatarUrl,
+        passwordHash: "",
+        salt: "",
+        mustChangePassword: false,
+        failedAttempts: 0,
+        lockedUntil: null,
+        createdAt: authoritative.createdAt || nowIso,
+        updatedAt: authoritative.updatedAt || nowIso,
+      };
+      draft.users.push(user);
+    } else {
+      if (serverUser && user.id !== serverUser.id) {
+        user.id = serverUser.id;
+      }
+      user.registrationCompleted = true;
+      if (!user.firstname) user.firstname = firstname;
+      if (!user.lastname) user.lastname = lastname;
+      if (!user.batch) user.batch = batch;
+    }
+    return toPublicUser(user);
+  });
+
+  if (isServerSyncEnabled()) {
+    await pullFromServer();
+  }
+
+  return serverUser ?? localPub;
+}
+
 export async function handleGoogleAuthCallback(): Promise<{
   status: "authenticated" | "needs_registration";
   user?: PublicUser;
@@ -351,11 +473,35 @@ export async function handleGoogleAuthCallback(): Promise<{
     );
   }
 
-  // Check if user already exists and completed registration in Supabase
-  const existingUser = await findUserByIdOrEmail(authUser.id, email);
-  if (existingUser && existingUser.registrationCompleted) {
-    saveSession(existingUser);
-    return { status: "authenticated", user: existingUser };
+  // Check if the user already exists. The Neon server and the local store are
+  // the source of truth for users, so fall back to them when Supabase has no
+  // profile row (for example after an OTP-only registration).
+  let supabaseUser: PublicUser | null = null;
+  try {
+    supabaseUser = await findUserByIdOrEmail(authUser.id, email);
+  } catch (err) {
+    console.warn("[auth] Supabase user lookup failed:", err);
+  }
+
+  if (isServerSyncEnabled()) {
+    await pullFromServer();
+  }
+
+  const storedUsers = await readCollection("users");
+  const localMatch =
+    storedUsers.find((u) => u.email.toLowerCase() === email) ||
+    storedUsers.find((u) => u.id === authUser.id);
+  const existingUser = localMatch ? toPublicUser(localMatch) : supabaseUser;
+
+  if (
+    existingUser &&
+    (existingUser.registrationCompleted ||
+      existingUser.role !== "student" ||
+      Boolean(existingUser.batch || existingUser.firstname))
+  ) {
+    const syncedUser = await syncCampusUserWithServerAndLocal(existingUser, authUser.id);
+    saveSession(syncedUser);
+    return { status: "authenticated", user: syncedUser };
   }
 
   // Extract details from Google account metadata
@@ -477,7 +623,6 @@ export async function completeStudentRegistration(params: {
       : `student-${Date.now()}`);
 
   // Attempt Supabase sync as a secondary operation; local store is authoritative
-  let savedUser: PublicUser | null = null;
   let sessionData: { session: { user: { id: string } | null } | null } | null = null;
   try {
     const result = await supabase.auth.getSession();
@@ -489,7 +634,7 @@ export async function completeStudentRegistration(params: {
     sessionData?.session?.user?.id || localUserId;
 
   try {
-    savedUser = await upsertStudentProfile({
+    await upsertStudentProfile({
       id: userId,
       email: normalizedEmail,
       firstname: params.firstname,
@@ -523,22 +668,29 @@ export async function completeStudentRegistration(params: {
       });
       if (res.ok) {
         neonUser = (await res.json()) as PublicUser;
-        void pullFromServer();
+      } else {
+        console.warn("[auth] Neon student registration failed with status", res.status);
       }
     } catch (err) {
       console.warn("[auth] Neon student registration failed:", err);
     }
   }
 
+  // Prefer the server user id so the session, local store and Neon row agree.
+  const effectiveUserId = neonUser?.id || userId;
+
   // Persist to local store last so the write is definitive and cannot be
   // overwritten by any subsequent Supabase client side effects.
   const finalUser = await withTransaction(["users", "audit"], async (draft) => {
     let user = draft.users.find(
-      (u) => u.id === userId || u.email.toLowerCase() === normalizedEmail
+      (u) => u.id === effectiveUserId || u.email.toLowerCase() === normalizedEmail
     );
+    if (user && user.id !== effectiveUserId) {
+      user.id = effectiveUserId;
+    }
     if (!user) {
       user = {
-        id: userId,
+        id: effectiveUserId,
         role: "student",
         name: fullName,
         email: normalizedEmail,
@@ -584,13 +736,7 @@ export async function completeStudentRegistration(params: {
     return toPublicUser(user);
   });
 
-  const resolvedUser = neonUser || savedUser || finalUser;
-
-  if (!resolvedUser) {
-    throw new Error(
-      "Failed to save student profile to both Supabase and local store."
-    );
-  }
+  const resolvedUser = neonUser ?? finalUser;
 
   saveSession(resolvedUser);
   if (typeof window !== "undefined" && window.sessionStorage) {

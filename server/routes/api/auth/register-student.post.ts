@@ -65,17 +65,23 @@ export default defineHandler(async (event) => {
     RETURNING *
   `;
 
-  await sql`
-    INSERT INTO audit (id, actor_id, action, entity_type, entity_id, at)
-    VALUES (
-      ${makeId("audit")},
-      ${userId},
-      ${body?.action ?? "student_registered"},
-      'user',
-      ${userId},
-      ${nowIso}
-    )
-  `;
+  const alreadyRegistered = existing.length > 0;
+  const action = body?.action ?? "student_registered";
+  // Log new registrations and profile updates only. Signing in again with
+  // Google re-sends the profile, which must not flood the audit log.
+  if (!alreadyRegistered || action !== "student_registered") {
+    await sql`
+      INSERT INTO audit (id, actor_id, action, entity_type, entity_id, at)
+      VALUES (
+        ${makeId("audit")},
+        ${userId},
+        ${action},
+        'user',
+        ${userId},
+        ${nowIso}
+      )
+    `;
+  }
 
   return mapPublicUser(rows[0] as Record<string, unknown>);
 });

@@ -191,6 +191,7 @@ export interface SeedDataBundle {
 }
 
 export const PERMANENT_ADMIN_ID = "admin";
+export const PERMANENT_ADMIN_USER_ID = "admin-1";
 export const PERMANENT_ADMIN_PASSWORD = "admin@1234";
 
 export async function buildSeedData(): Promise<SeedDataBundle> {
@@ -200,7 +201,7 @@ export async function buildSeedData(): Promise<SeedDataBundle> {
 
   const users: User[] = [
     {
-      id: "admin-1",
+      id: PERMANENT_ADMIN_USER_ID,
       role: "admin",
       name: "Administrator",
       email: PERMANENT_ADMIN_ID,

@@ -6,6 +6,8 @@ export type CollectionName = keyof SeedDataBundle;
 const PREFIX = "campus_care_v2_";
 const SCHEMA_VERSION_KEY = `${PREFIX}schema_version`;
 const TX_VERSION_KEY = `${PREFIX}tx_version`;
+const DELETED_KEY = `${PREFIX}deleted_records`;
+const PENDING_KEY = `${PREFIX}pending_writes`;
 const CURRENT_SCHEMA_VERSION = 3;
 const MAX_JSON_BYTES = 4 * 1024 * 1024; // 4 MB
 
@@ -130,6 +132,8 @@ async function runMigrationsIfNeeded(): Promise<void> {
   for (const key of keys) {
     setStorageItem(`${PREFIX}${key}`, JSON.stringify(seed[key]));
   }
+  removeStorageItem(DELETED_KEY);
+  removeStorageItem(PENDING_KEY);
   setStorageItem(SCHEMA_VERSION_KEY, String(CURRENT_SCHEMA_VERSION));
   setStorageItem(TX_VERSION_KEY, "1");
 
@@ -205,10 +209,96 @@ export async function withTransaction<K extends CollectionName, R>(
       throw new StoreQuotaError();
     }
 
+    // Track locally deleted records so a later server pull does not bring them back.
+    const deletedMap = getDeletedMap();
+    let deletedChanged = false;
+    const nowIso = new Date().toISOString();
+    for (const name of names) {
+      const originalValue = originalRaw[name];
+      if (!originalValue) continue;
+      let originalItems: unknown[] = [];
+      try {
+        const parsed = JSON.parse(originalValue);
+        if (Array.isArray(parsed)) originalItems = parsed;
+      } catch {
+        continue;
+      }
+      const currentIds = new Set<string>();
+      for (const item of draft[name] as unknown as unknown[]) {
+        if (item && typeof item === "object" && typeof (item as { id?: unknown }).id === "string") {
+          currentIds.add((item as { id: string }).id);
+        }
+      }
+      for (const item of originalItems) {
+        if (!item || typeof item !== "object" || typeof (item as { id?: unknown }).id !== "string") {
+          continue;
+        }
+        const id = (item as { id: string }).id;
+        if (!currentIds.has(id)) {
+          deletedMap[`${name}:${id}`] = nowIso;
+          deletedChanged = true;
+        }
+      }
+      for (const id of currentIds) {
+        if (deletedMap[`${name}:${id}`]) {
+          delete deletedMap[`${name}:${id}`];
+          deletedChanged = true;
+        }
+      }
+    }
+
+    // Track local records created or changed here. Until the server snapshot
+    // confirms them, sync keeps these local copies instead of treating them as
+    // records deleted by another device. Confirmation compares record content
+    // with the snapshot, so it does not depend on the device clock.
+    const pendingMap = getPendingMap();
+    let pendingChanged = false;
+    for (const name of changedCollections) {
+      // The server creates its own ids for these collections, so a local id
+      // never matches a server row. The server snapshot stays authoritative.
+      if (name === "notifications" || name === "audit") continue;
+      let originalItems: SyncRecord[] = [];
+      try {
+        const parsed = originalRaw[name] ? JSON.parse(originalRaw[name] as string) : [];
+        if (Array.isArray(parsed)) originalItems = parsed as SyncRecord[];
+      } catch {
+        originalItems = [];
+      }
+      const originalSignatures = new Map<string, string>();
+      for (const item of originalItems) {
+        if (item && typeof item === "object" && typeof item.id === "string") {
+          originalSignatures.set(item.id, recordSignature(name, item));
+        }
+      }
+      const draftItems = draft[name] as unknown as SyncRecord[];
+      for (const item of draftItems) {
+        if (!item || typeof item !== "object" || typeof item.id !== "string") {
+          continue;
+        }
+        const id = item.id;
+        const after = recordSignature(name, item);
+        const mapKey = `${name}:${id}`;
+        const existing = pendingMap[mapKey];
+        if (existing) {
+          if (existing.after === after) continue;
+          pendingMap[mapKey] = { before: existing.before, after };
+        } else {
+          if (originalSignatures.get(id) === after) continue;
+          pendingMap[mapKey] = {
+            before: originalSignatures.get(id) ?? null,
+            after,
+          };
+        }
+        pendingChanged = true;
+      }
+    }
+
     // Commit only changed collections
     for (const name of changedCollections) {
       setStorageItem(`${PREFIX}${name}`, serialized[name]);
     }
+    if (deletedChanged) setDeletedMap(deletedMap);
+    if (pendingChanged) setPendingMap(pendingMap);
     setStorageItem(TX_VERSION_KEY, String(startVersion + 1));
     broadcastUpdate(changedCollections);
     return result;
@@ -219,11 +309,107 @@ export async function withTransaction<K extends CollectionName, R>(
 
 type SyncRecord = Record<string, unknown>;
 
+function getDeletedMap(): Record<string, string> {
+  const raw = getStorageItem(DELETED_KEY);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function setDeletedMap(map: Record<string, string>): void {
+  if (Object.keys(map).length === 0) {
+    removeStorageItem(DELETED_KEY);
+  } else {
+    setStorageItem(DELETED_KEY, JSON.stringify(map));
+  }
+}
+
+type PendingEntry = { before: string | null; after: string };
+
+function parsePendingEntry(value: unknown): PendingEntry | null {
+  if (!value || typeof value !== "object") return null;
+  const entry = value as { before?: unknown; after?: unknown };
+  if (typeof entry.after !== "string") return null;
+  return {
+    before: typeof entry.before === "string" ? entry.before : null,
+    after: entry.after,
+  };
+}
+
+function getPendingMap(): Record<string, PendingEntry> {
+  const raw = getStorageItem(PENDING_KEY);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const map: Record<string, PendingEntry> = {};
+    for (const [mapKey, value] of Object.entries(parsed)) {
+      const entry = parsePendingEntry(value);
+      if (entry) map[mapKey] = entry;
+    }
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+function setPendingMap(map: Record<string, PendingEntry>): void {
+  if (Object.keys(map).length === 0) {
+    removeStorageItem(PENDING_KEY);
+  } else {
+    setStorageItem(PENDING_KEY, JSON.stringify(map));
+  }
+}
+
 function recordTimestamp(item: SyncRecord): number {
   const raw = item.updatedAt ?? item.sentAt ?? item.at ?? item.createdAt;
   if (typeof raw !== "string") return 0;
   const value = Date.parse(raw);
   return Number.isNaN(value) ? 0 : value;
+}
+
+// Fields that the server rewrites or does not store. They must not take part
+// in content comparison between a local pending record and a server record.
+const SIGNATURE_IGNORED_FIELDS: Partial<Record<CollectionName, string[]>> = {
+  users: ["passwordHash", "salt"],
+};
+
+function normalizeForSignature(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(normalizeForSignature);
+  if (value && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const field of Object.keys(source).sort()) {
+      const fieldValue = source[field];
+      if (fieldValue === undefined || fieldValue === null) continue;
+      out[field] = normalizeForSignature(fieldValue);
+    }
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Content fingerprint for a record. It ignores timestamps (which depend on the
+ * device clock) and key order, so a pending local change is confirmed by what
+ * the server snapshot contains, not by which timestamp is larger.
+ */
+function recordSignature(key: CollectionName, record: SyncRecord): string {
+  const ignored = new Set<string>([
+    "createdAt",
+    "updatedAt",
+    ...(SIGNATURE_IGNORED_FIELDS[key] ?? []),
+  ]);
+  const filtered: Record<string, unknown> = {};
+  for (const field of Object.keys(record)) {
+    if (ignored.has(field)) continue;
+    filtered[field] = record[field];
+  }
+  return JSON.stringify(normalizeForSignature(filtered));
 }
 
 /**
@@ -236,15 +422,52 @@ function recordTimestamp(item: SyncRecord): number {
 function mergeRemoteCollection(
   key: CollectionName,
   local: unknown[],
-  remote: unknown[]
+  remote: unknown[],
+  deletedMap: Record<string, string>,
+  pendingMap: Record<string, PendingEntry>
 ): unknown[] {
-  if (remote.length === 0) return local;
-
-  const merged = new Map<string, SyncRecord>();
+  const prefix = `${key}:`;
+  const remoteItems = new Map<string, SyncRecord>();
   for (const item of remote) {
     if (item && typeof item === "object" && typeof (item as SyncRecord).id === "string") {
-      merged.set((item as SyncRecord).id as string, item as SyncRecord);
+      remoteItems.set((item as SyncRecord).id as string, item as SyncRecord);
     }
+  }
+
+  // Clear tombstones that the server has already applied (id gone from server).
+  for (const tombstoneKey of Object.keys(deletedMap)) {
+    if (tombstoneKey.startsWith(prefix)) {
+      const id = tombstoneKey.slice(prefix.length);
+      if (!remoteItems.has(id)) delete deletedMap[tombstoneKey];
+    }
+  }
+
+  const merged = new Map<string, SyncRecord>();
+  for (const [id, remoteRecord] of remoteItems) {
+    const mapKey = `${prefix}${id}`;
+    const tombstone = deletedMap[mapKey];
+    if (tombstone) {
+      const tombstoneMs = Date.parse(tombstone) || 0;
+      if (recordTimestamp(remoteRecord) <= tombstoneMs) {
+        // Deleted locally and the server copy is not newer: keep it deleted.
+        continue;
+      }
+      // The server has a newer change than the delete: accept it.
+      delete deletedMap[mapKey];
+      delete pendingMap[mapKey];
+    }
+
+    const pendingEntry = pendingMap[mapKey];
+    if (pendingEntry) {
+      // Keep the pending marker while the server still has the old version.
+      // Otherwise the server applied the change, or another device changed
+      // the record; in both cases the server snapshot is authoritative.
+      const remoteSignature = recordSignature(key, remoteRecord);
+      if (pendingEntry.before === null || remoteSignature !== pendingEntry.before) {
+        delete pendingMap[mapKey];
+      }
+    }
+    merged.set(id, remoteRecord);
   }
 
   for (const item of local) {
@@ -253,15 +476,30 @@ function mergeRemoteCollection(
     }
     const localRecord = item as SyncRecord;
     const id = localRecord.id as string;
+    const mapKey = `${prefix}${id}`;
+    if (deletedMap[mapKey]) continue;
     const remoteRecord = merged.get(id);
+    const pendingEntry = pendingMap[mapKey];
+
     if (!remoteRecord) {
+      // Keep a local change that the server has not accepted yet. A record
+      // that is not pending and is missing from the server was deleted on
+      // another device, so leave it out here too.
+      if (pendingEntry) {
+        merged.set(id, localRecord);
+      }
+      continue;
+    }
+
+    if (pendingEntry) {
+      // Server still has the old version; keep the newer local change.
       merged.set(id, localRecord);
       continue;
     }
 
-    const localIsNewer = recordTimestamp(localRecord) > recordTimestamp(remoteRecord);
-    const chosen: SyncRecord = { ...(localIsNewer ? localRecord : remoteRecord) };
-
+    // Server snapshot is authoritative. Keep only fields the server does not
+    // store, or has not stored yet.
+    const chosen: SyncRecord = { ...remoteRecord };
     if (key === "users") {
       // Server snapshots remove password hashes; keep the local credentials.
       if (!chosen.passwordHash && typeof localRecord.passwordHash === "string" && localRecord.passwordHash) {
@@ -277,6 +515,14 @@ function mergeRemoteCollection(
     merged.set(id, chosen);
   }
 
+  // Drop pending markers for this collection whose record no longer exists.
+  const mergedIds = new Set(merged.keys());
+  for (const mapKey of Object.keys(pendingMap)) {
+    if (mapKey.startsWith(prefix) && !mergedIds.has(mapKey.slice(prefix.length))) {
+      delete pendingMap[mapKey];
+    }
+  }
+
   return Array.from(merged.values());
 }
 
@@ -286,6 +532,10 @@ export async function applyRemoteSnapshot(
   await ensureStoreReady();
   const changed: CollectionName[] = [];
   const keys = Object.keys(snapshot) as CollectionName[];
+  const deletedMap = getDeletedMap();
+  const deletedBefore = JSON.stringify(deletedMap);
+  const pendingMap = getPendingMap();
+  const pendingBefore = JSON.stringify(pendingMap);
   for (const key of keys) {
     const incoming = snapshot[key];
     if (!Array.isArray(incoming)) continue;
@@ -299,13 +549,15 @@ export async function applyRemoteSnapshot(
         local = [];
       }
     }
-    const merged = mergeRemoteCollection(key, local, incoming);
+    const merged = mergeRemoteCollection(key, local, incoming, deletedMap, pendingMap);
     const json = JSON.stringify(merged);
     if (json !== existing) {
       setStorageItem(`${PREFIX}${key}`, json);
       changed.push(key);
     }
   }
+  if (JSON.stringify(deletedMap) !== deletedBefore) setDeletedMap(deletedMap);
+  if (JSON.stringify(pendingMap) !== pendingBefore) setPendingMap(pendingMap);
   if (changed.length > 0) {
     setStorageItem(TX_VERSION_KEY, String(getTxVersion() + 1));
     broadcastUpdate(changed);
@@ -332,6 +584,8 @@ export async function resetDemoStore(): Promise<void> {
   }
   removeStorageItem(SCHEMA_VERSION_KEY);
   removeStorageItem(TX_VERSION_KEY);
+  removeStorageItem(DELETED_KEY);
+  removeStorageItem(PENDING_KEY);
   await clearAllPdfFiles();
   await ensureStoreReady();
   broadcastUpdate(keys);

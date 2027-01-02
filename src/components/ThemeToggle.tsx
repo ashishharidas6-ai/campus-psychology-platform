@@ -10,17 +10,15 @@ import {
 } from "@/components/ui/tooltip";
 import { useTheme } from "@/hooks/use-theme";
 
-const LABELS = { light: "Light mode", dark: "Dark mode", system: "System theme" };
-const ICONS = {
-  light: <Sun className="w-5 h-5" />,
-  dark: <Moon className="w-5 h-5" />,
-  system: <Sun className="w-5 h-5 opacity-60" />,
-};
-const NEXT: Record<Theme, Theme> = { light: "dark", dark: "system", system: "light" };
-type Theme = "light" | "dark" | "system";
-
 export function ThemeToggle() {
   const { theme, setTheme } = useTheme();
+  const systemPrefersDark =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const isDark = theme === "dark" || (theme === "system" && systemPrefersDark);
+  const label = isDark ? "Dark mode" : "Light mode";
+
   return (
     <TooltipProvider>
       <Tooltip>
@@ -28,14 +26,18 @@ export function ThemeToggle() {
           <Button
             size="icon"
             variant="outline"
-            onClick={() => setTheme(NEXT[theme])}
-            aria-label={LABELS[theme]}
-            title={LABELS[theme]}
+            onClick={() => setTheme(isDark ? "light" : "dark")}
+            aria-label={label}
+            title={label}
           >
-            {ICONS[theme]}
+            {isDark ? (
+              <Moon className="w-5 h-5" />
+            ) : (
+              <Sun className="w-5 h-5" />
+            )}
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{LABELS[theme]}</TooltipContent>
+        <TooltipContent>{label}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

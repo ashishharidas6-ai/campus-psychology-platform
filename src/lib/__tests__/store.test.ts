@@ -7,7 +7,7 @@ import {
   resetDemoStore,
   withTransaction,
 } from "@/lib/store";
-import { PERMANENT_ADMIN_ID } from "@/data/sampleData";
+import { PERMANENT_ADMIN_ID, PERMANENT_ADMIN_USER_ID } from "@/data/sampleData";
 
 describe("store transactions and persistence", () => {
   beforeEach(async () => {
@@ -24,7 +24,7 @@ describe("store transactions and persistence", () => {
     const resources = await readCollection("resources");
     const roster = await readCollection("roster");
     expect(users).toHaveLength(1);
-    expect(users[0]?.id).toBe(PERMANENT_ADMIN_ID);
+    expect(users[0]?.id).toBe(PERMANENT_ADMIN_USER_ID);
     expect(users[0]?.role).toBe("admin");
     expect(slots).toHaveLength(0);
     expect(resources).toHaveLength(0);
