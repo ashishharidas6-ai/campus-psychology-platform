@@ -233,7 +233,7 @@ export async function unregisterSession(): Promise<void> {
  */
 export async function listSessions(userId: string): Promise<UserSession[]> {
   try {
-    const res = await fetch(`/api/sessions?userId=${encodeURIComponent(userId)}`, {
+    const res = await fetch(`/api/sessions/list?userId=${encodeURIComponent(userId)}`, {
       headers: { Accept: "application/json" },
       cache: "no-store",
     });
