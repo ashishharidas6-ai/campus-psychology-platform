@@ -67,6 +67,11 @@ export default function SessionRecord() {
     });
   }, [loadData]);
 
+  // Follow the bookingId in the URL when it changes while this page is open
+  useEffect(() => {
+    if (initialBookingId) setSelectedBookingId(initialBookingId);
+  }, [initialBookingId]);
+
   // Populate form when selected booking changes
   useEffect(() => {
     if (!selectedBookingId) return;

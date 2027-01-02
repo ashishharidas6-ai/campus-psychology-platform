@@ -142,6 +142,16 @@ export async function pushServerAction<T = { ok: boolean; id?: string; rosterId?
   }
 
   const result = (await res.json()) as T;
+  // Let any pull that started before this write finish first, so its snapshot
+  // (which lacks the new change) cannot overwrite the saved state. Then pull
+  // the fresh snapshot that includes this change.
+  if (inFlightPull) {
+    try {
+      await inFlightPull;
+    } catch {
+      // Ignore the earlier pull error; the fresh pull below reports state.
+    }
+  }
   await pullFromServer();
   return result;
 }

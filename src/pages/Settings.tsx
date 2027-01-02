@@ -14,7 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { FormField } from "@/components/FormField";
-import { changePassword, getCurrentUser, signOut } from "@/lib/auth";
+import { changePassword, getCurrentUser, signOut, updateStudentProfile } from "@/lib/auth";
 import { usePWA } from "@/hooks/usePWA";
 import { getStoredNotificationPreferences, saveNotificationPreferences, type NotificationPreferences } from "@/lib/push";
 import { toast } from "sonner";
@@ -49,7 +49,16 @@ export default function Settings() {
     e.preventDefault();
     setSavingProfile(true);
     try {
-      const updatedUser = { ...user, firstname, lastname, year: parseInt(year), semester: parseInt(semester), batch };
+      const updatedUser = await updateStudentProfile({
+        userId: user.id,
+        email: user.email,
+        firstname,
+        lastname,
+        year: parseInt(year, 10),
+        semester: parseInt(semester, 10),
+        batch,
+        avatarUrl: user.avatarUrl,
+      });
       setUser(updatedUser);
       toast.success("Academic profile updated successfully");
     } catch (err) {
