@@ -4,6 +4,7 @@ import { readCollection, withTransaction } from "@/lib/store";
 import { supabase } from "@/integrations/supabase/client";
 import { sendOtpEmail } from "@/lib/email";
 import { findUserByIdOrEmail, upsertStudentProfile } from "@/lib/supabaseApi";
+import { isServerSyncEnabled, pullFromServer } from "@/lib/dbSync";
 
 export type { PublicUser, User, UserRole };
 
@@ -84,6 +85,33 @@ export async function signIn(loginId: string, password: string): Promise<PublicU
     throw new AuthError("Validation", "ID or password is incorrect");
   }
 
+  // Primary auth: verify against shared Neon Postgres via Nitro server
+  if (isServerSyncEnabled()) {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ loginId: normalizedLoginId, password }),
+    });
+    if (res.ok) {
+      const pubUser = (await res.json()) as PublicUser;
+      saveSession(pubUser);
+      void pullFromServer();
+      return pubUser;
+    }
+    let message = "ID or password is incorrect";
+    try {
+      const errBody = (await res.json()) as { statusMessage?: string; message?: string };
+      message = errBody.statusMessage || errBody.message || message;
+    } catch {
+      // keep default message
+    }
+    if (res.status === 423) {
+      throw new AuthError("Locked", message);
+    }
+    throw new AuthError("Validation", message);
+  }
+
+  // Local store path (used in unit tests without a running server)
   // First check if user exists and is locked.
   // Look up by email (case-insensitive) or by user id (exact match) so that
   // counselors and admins can sign in with their counselor/admin ID.
@@ -173,6 +201,28 @@ export async function signIn(loginId: string, password: string): Promise<PublicU
 export async function changePassword(userId: string, newPassword: string): Promise<PublicUser> {
   if (newPassword.length < 8) {
     throw new AuthError("Validation", "Password must be at least 8 characters long.");
+  }
+
+  if (isServerSyncEnabled()) {
+    const res = await fetch("/api/auth/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId, newPassword }),
+    });
+    if (!res.ok) {
+      let message = "Failed to change password.";
+      try {
+        const errBody = (await res.json()) as { statusMessage?: string; message?: string };
+        message = errBody.statusMessage || errBody.message || message;
+      } catch {
+        // keep default message
+      }
+      throw new AuthError("Validation", message);
+    }
+    const updatedPub = (await res.json()) as PublicUser;
+    saveSession(updatedPub);
+    void pullFromServer();
+    return updatedPub;
   }
 
   const updatedPub = await withTransaction(["users", "audit"], async (draft) => {
@@ -449,6 +499,33 @@ export async function completeStudentRegistration(params: {
     console.warn("[auth] Supabase profile save failed, using local store record:", err);
   }
 
+  let neonUser: PublicUser | null = null;
+  if (isServerSyncEnabled()) {
+    try {
+      const res = await fetch("/api/auth/register-student", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: userId,
+          email: normalizedEmail,
+          firstname: params.firstname,
+          lastname: params.lastname,
+          year: params.year,
+          semester: params.semester,
+          batch: params.batch,
+          avatarUrl,
+          action: "student_registered",
+        }),
+      });
+      if (res.ok) {
+        neonUser = (await res.json()) as PublicUser;
+        void pullFromServer();
+      }
+    } catch (err) {
+      console.warn("[auth] Neon student registration failed:", err);
+    }
+  }
+
   // Persist to local store last so the write is definitive and cannot be
   // overwritten by any subsequent Supabase client side effects.
   const finalUser = await withTransaction(["users", "audit"], async (draft) => {
@@ -503,7 +580,7 @@ export async function completeStudentRegistration(params: {
     return toPublicUser(user);
   });
 
-  const resolvedUser = savedUser || finalUser;
+  const resolvedUser = neonUser || savedUser || finalUser;
 
   if (!resolvedUser) {
     throw new Error(
@@ -533,6 +610,33 @@ export async function updateStudentProfile(params: {
   }
   if (!params.batch.trim()) {
     throw new AuthError("Validation", "Batch is required.");
+  }
+
+  let neonUser: PublicUser | null = null;
+  if (isServerSyncEnabled()) {
+    try {
+      const res = await fetch("/api/auth/register-student", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: params.userId,
+          email: params.email,
+          firstname: params.firstname,
+          lastname: params.lastname,
+          year: params.year,
+          semester: params.semester,
+          batch: params.batch,
+          avatarUrl: params.avatarUrl,
+          action: "student_profile_updated",
+        }),
+      });
+      if (res.ok) {
+        neonUser = (await res.json()) as PublicUser;
+        void pullFromServer();
+      }
+    } catch (err) {
+      console.warn("[auth] Neon profile update failed:", err);
+    }
   }
 
   let savedUser: PublicUser | null = null;
@@ -606,7 +710,7 @@ export async function updateStudentProfile(params: {
     return toPublicUser(user);
   });
 
-  const finalUser = savedUser || localPub;
+  const finalUser = neonUser || savedUser || localPub;
   saveSession(finalUser);
   return finalUser;
 }

@@ -217,6 +217,29 @@ export async function withTransaction<K extends CollectionName, R>(
   throw new StoreConflictError();
 }
 
+export async function applyRemoteSnapshot(
+  snapshot: Partial<SeedDataBundle>
+): Promise<CollectionName[]> {
+  await ensureStoreReady();
+  const changed: CollectionName[] = [];
+  const keys = Object.keys(snapshot) as CollectionName[];
+  for (const key of keys) {
+    const incoming = snapshot[key];
+    if (!Array.isArray(incoming)) continue;
+    const json = JSON.stringify(incoming);
+    const existing = getStorageItem(`${PREFIX}${key}`);
+    if (json !== existing) {
+      setStorageItem(`${PREFIX}${key}`, json);
+      changed.push(key);
+    }
+  }
+  if (changed.length > 0) {
+    setStorageItem(TX_VERSION_KEY, String(getTxVersion() + 1));
+    broadcastUpdate(changed);
+  }
+  return changed;
+}
+
 export async function resetDemoStore(): Promise<void> {
   const keys: CollectionName[] = [
     "users",

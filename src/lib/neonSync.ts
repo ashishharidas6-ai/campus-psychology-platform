@@ -302,13 +302,15 @@ export function syncMessageRead(
 ): Promise<void> {
   const sql = neonSql;
   if (!sql) return Promise.resolve();
+  const id = `${messageId}:${userId}`;
   const quotedTable = quoteIdent("message_reads");
   const queryText = `
-    INSERT INTO ${quotedTable} (message_id, user_id, read_at) VALUES ($1, $2, $3)
+    INSERT INTO ${quotedTable} (id, message_id, user_id, read_at) VALUES ($1, $2, $3, $4)
     ON CONFLICT (message_id, user_id) DO UPDATE SET read_at = EXCLUDED.read_at
   `;
   return (sql as unknown as (text: string, ...vals: unknown[]) => Promise<void>)(
     queryText,
+    id,
     messageId,
     userId,
     readAt
@@ -323,13 +325,15 @@ export function syncUserPresence(
 ): Promise<void> {
   const sql = neonSql;
   if (!sql) return Promise.resolve();
+  const id = `presence:${userId}`;
   const quotedTable = quoteIdent("user_presence");
   const queryText = `
-    INSERT INTO ${quotedTable} (user_id, status, last_seen_at, updated_at) VALUES ($1, $2, $3, $4)
+    INSERT INTO ${quotedTable} (id, user_id, status, last_seen_at, updated_at) VALUES ($1, $2, $3, $4, $5)
     ON CONFLICT (user_id) DO UPDATE SET status = EXCLUDED.status, last_seen_at = EXCLUDED.last_seen_at, updated_at = EXCLUDED.updated_at
   `;
   return (sql as unknown as (text: string, ...vals: unknown[]) => Promise<void>)(
     queryText,
+    id,
     userId,
     status,
     lastSeenAt,

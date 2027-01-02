@@ -18,6 +18,7 @@ import { savePdfFile } from "@/lib/files";
 import { readCollection, resetDemoStore, withTransaction } from "@/lib/store";
 import { formatISTDateTime, getISTDayKeyByOffset, getISTDateKey, istDateTimeToUTC } from "@/lib/time";
 import { supabase } from "@/integrations/supabase/client";
+import { pushServerAction } from "@/lib/dbSync";
 
 export type ApiErrorCode = "NotAuthorized" | "NotFound" | "Conflict" | "Validation" | "Locked";
 
@@ -221,6 +222,11 @@ export async function openSlots(counselorId: string, slotInputs: SlotInput[]): P
     } catch {
       // Best-effort Supabase sync; local store remains authoritative fallback
     }
+    if (opened.length > 0) {
+      void pushServerAction("openSlots", counselorId, { slots: opened }).catch((err) =>
+        console.warn("[dbSync] openSlots failed:", err)
+      );
+    }
     return opened;
   });
 }
@@ -294,6 +300,9 @@ export async function closeSlot(counselorId: string, slotId: string): Promise<Sl
     } catch {
       // Best-effort Supabase sync; local store remains authoritative fallback
     }
+    void pushServerAction("closeSlot", counselorId, {
+      slotId: closedSlot.id,
+    }).catch((err) => console.warn("[dbSync] closeSlot failed:", err));
     return closedSlot;
   });
 }
@@ -513,6 +522,12 @@ export async function requestBooking(
   } catch {
     // Best-effort Supabase sync; local store remains authoritative fallback
   }
+
+  void pushServerAction("requestBooking", studentId, {
+    id: created.id,
+    slotId: created.slotId,
+    note: created.requestNote,
+  }).catch((err) => console.warn("[dbSync] requestBooking failed:", err));
 
   return created;
 }
@@ -748,6 +763,10 @@ export async function approveBooking(counselorId: string, bookingId: string): Pr
     // Best-effort Supabase sync
   }
 
+  void pushServerAction("approveBooking", counselorId, {
+    bookingId: txResult.booking.id,
+  }).catch((err) => console.warn("[dbSync] approveBooking failed:", err));
+
   return txResult.booking;
 }
 
@@ -847,6 +866,11 @@ export async function declineBooking(
     // Best-effort Supabase sync
   }
 
+  void pushServerAction("declineBooking", counselorId, {
+    bookingId: declined.id,
+    reason: declined.declineReason ?? reason,
+  }).catch((err) => console.warn("[dbSync] declineBooking failed:", err));
+
   return declined;
 }
 
@@ -941,6 +965,9 @@ export async function cancelBooking(actorId: string, bookingId: string): Promise
     } catch {
       // Best-effort Supabase sync; local store remains authoritative fallback
     }
+    void pushServerAction("cancelBooking", actorId, {
+      bookingId: cancelledBooking.id,
+    }).catch((err) => console.warn("[dbSync] cancelBooking failed:", err));
     return cancelledBooking;
   });
 }
@@ -1139,10 +1166,13 @@ export async function markNotificationRead(userId: string, id: string): Promise<
     } catch {
       // Best-effort Supabase sync
     }
+    }
+    void pushServerAction("markNotificationRead", userId, {
+      notificationId: id,
+    }).catch((err) => console.warn("[dbSync] markNotificationRead failed:", err));
   }
-}
-
-export async function checkUpcomingSessionReminders(
+  
+  export async function checkUpcomingSessionReminders(
   userId: string
 ): Promise<NotificationItem[]> {
   const nowMs = Date.now();
@@ -1355,6 +1385,11 @@ export async function createConversation(
     return conv;
   });
 
+  void pushServerAction("createConversation", studentId, {
+    id: created.id,
+    counselorId,
+  }).catch((err) => console.warn("[dbSync] createConversation failed:", err));
+
   return created as Conversation;
 }
 
@@ -1525,6 +1560,12 @@ export async function sendMessage(
     // Best-effort remote sync; local store remains authoritative fallback
   }
 
+  void pushServerAction("sendMessage", userId, {
+    id: sentMessage.id,
+    conversationId: sentMessage.conversationId,
+    body: sentMessage.body,
+  }).catch((err) => console.warn("[dbSync] sendMessage failed:", err));
+
   return sentMessage;
 }
 
@@ -1554,6 +1595,10 @@ export async function markRead(userId: string, conversationId: string): Promise<
   } catch {
     // Best-effort remote sync
   }
+
+  void pushServerAction("markRead", userId, { conversationId }).catch((err) =>
+    console.warn("[dbSync] markRead failed:", err)
+  );
 }
 
 export interface SessionRecordInput {
@@ -1633,6 +1678,11 @@ export async function saveSessionRecord(
     });
 
     return saved;
+  }).then((saved) => {
+    void pushServerAction("createOrUpdateSessionRecord", counselorId, {
+      record: saved,
+    }).catch((err) => console.warn("[dbSync] createOrUpdateSessionRecord failed:", err));
+    return saved;
   });
 }
 
@@ -1663,6 +1713,10 @@ export async function softDeleteSessionRecord(
       at: nowIso,
     });
   });
+
+  void pushServerAction("deleteSessionRecord", counselorId, {
+    recordId,
+  }).catch((err) => console.warn("[dbSync] deleteSessionRecord failed:", err));
 }
 
 export async function listSessionRecords(counselorId: string): Promise<SessionRecordItem[]> {
@@ -1744,6 +1798,11 @@ export async function uploadDocument(
     });
 
     return doc;
+  }).then((doc) => {
+    void pushServerAction("uploadDocument", counselorId, {
+      doc,
+    }).catch((err) => console.warn("[dbSync] uploadDocument failed:", err));
+    return doc;
   });
 }
 
@@ -1794,6 +1853,13 @@ export async function reviewDocument(
     });
 
     return doc;
+  }).then((doc) => {
+    void pushServerAction("reviewDocument", reviewerId, {
+      docId,
+      status,
+      reason,
+    }).catch((err) => console.warn("[dbSync] reviewDocument failed:", err));
+    return doc;
   });
 }
 
@@ -1838,9 +1904,10 @@ export async function inviteCounselor(
       updatedAt: nowIso,
     };
 
+    const rosterId = makeId("roster");
     draft.users.push(newUser);
     draft.roster.push({
-      id: makeId("roster"),
+      id: rosterId,
       counselorId: newUser.id,
       name: newUser.name,
       phone: cleanPhone,
@@ -1859,7 +1926,17 @@ export async function inviteCounselor(
       at: nowIso,
     });
 
-    return toPublicUser(newUser);
+    return { user: toPublicUser(newUser), rosterId };
+  }).then(async ({ user, rosterId }) => {
+    await pushServerAction("inviteCounselor", adminId, {
+      id: user.id,
+      rosterId,
+      name: user.name,
+      email: user.email,
+      initialPassword,
+      phone: cleanPhone,
+    });
+    return user;
   });
 }
 
@@ -1906,6 +1983,12 @@ export async function setResourcePublished(
     });
 
     return res;
+  }).then((res) => {
+    void pushServerAction("setResourcePublished", adminId, {
+      resourceId,
+      published,
+    }).catch((err) => console.warn("[dbSync] setResourcePublished failed:", err));
+    return res;
   });
 }
 
@@ -1936,6 +2019,12 @@ export async function setRosterEntry(
       at: nowIso,
     });
 
+    return entry;
+  }).then((entry) => {
+    void pushServerAction("setRosterEntry", adminId, {
+      rosterId: entryId,
+      onDuty,
+    }).catch((err) => console.warn("[dbSync] setRosterEntry failed:", err));
     return entry;
   });
 }
@@ -1969,6 +2058,12 @@ export async function updateRosterPhone(
     });
 
     return entry;
+  }).then((entry) => {
+    void pushServerAction("updateRosterPhone", adminId, {
+      rosterId: entryId,
+      phone: cleanPhone,
+    }).catch((err) => console.warn("[dbSync] updateRosterPhone failed:", err));
+    return entry;
   });
 }
 
@@ -1991,6 +2086,10 @@ export async function removeRosterEntry(
       entityId: entryId,
       at: new Date().toISOString(),
     });
+  }).then(() => {
+    void pushServerAction("removeRosterEntry", adminId, {
+      rosterId: entryId,
+    }).catch((err) => console.warn("[dbSync] removeRosterEntry failed:", err));
   });
 }
 
@@ -2043,6 +2142,13 @@ export async function addCounselorToRoster(
     });
 
     return entry;
+  }).then((entry) => {
+    void pushServerAction("addCounselorToRoster", adminId, {
+      rosterId: entry.id,
+      counselorId: entry.counselorId,
+      phone: entry.phone,
+    }).catch((err) => console.warn("[dbSync] addCounselorToRoster failed:", err));
+    return entry;
   });
 }
 
@@ -2081,5 +2187,8 @@ export async function listAuditEvents(
 export async function resetDemoData(adminId: string): Promise<void> {
   const users = await readCollection("users");
   requireRole(users, adminId, ["admin"]);
+  await pushServerAction("resetDemoData", adminId, {}).catch((err) =>
+    console.warn("[dbSync] resetDemoData failed:", err)
+  );
   await resetDemoStore();
 }

@@ -1,9 +1,11 @@
+import { useEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { AppShell } from "@/components/AppShell";
 import { OfflineIndicator } from "@/components/OfflineIndicator";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
 import { getSession, type UserRole } from "@/lib/auth";
+import { startDbSync } from "@/lib/dbSync";
 
 // Pages
 import Landing from "@/pages/Landing";
@@ -44,6 +46,10 @@ function RequireRole({
 }
 
 export function App() {
+  useEffect(() => {
+    return startDbSync();
+  }, []);
+
   return (
     <Router>
       <Toaster position="top-right" richColors />
