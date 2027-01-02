@@ -50,6 +50,16 @@ export default defineHandler(async (event) => {
     }
   }
 
+  if (!String(target.password_hash ?? "")) {
+    throw createError({
+      statusCode: 401,
+      statusMessage:
+        String(target.role ?? "student") === "student"
+          ? "This student account uses Google sign-in (@tkmce.ac.in). Use 'Continue with Google' to sign in."
+          : "No password is set for this account. Ask the admin to reset it.",
+    });
+  }
+
   const valid = await verifyPassword(
     password,
     String(target.salt ?? ""),
