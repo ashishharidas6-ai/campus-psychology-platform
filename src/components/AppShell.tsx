@@ -20,6 +20,7 @@ import { DemoBanner } from "./DemoBanner";
 import { NotificationBell } from "./NotificationBell";
 import { RealtimeNotificationToast } from "./RealtimeNotificationToast";
 import { OfflineIndicator } from "./OfflineIndicator";
+import { SyncStatusIndicator } from "./SyncStatusIndicator";
 import { ThemeToggle } from "./ThemeToggle";
 import { getCurrentUser, signOut, type UserRole } from "@/lib/auth";
 import { listConversations } from "@/lib/api";
@@ -200,6 +201,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="flex items-center gap-2">
+              <SyncStatusIndicator />
               <NotificationBell />
               <div className="hidden md:block">
                 {user.role === "student" && <EmergencyHeader />}

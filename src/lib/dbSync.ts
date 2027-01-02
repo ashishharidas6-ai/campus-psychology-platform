@@ -3,8 +3,48 @@ import { applyRemoteSnapshot } from "@/lib/store";
 
 const SYNC_INTERVAL_MS = 4000;
 
+export type SyncStatus = "idle" | "syncing" | "synced" | "offline" | "error";
+
+export interface SyncState {
+  status: SyncStatus;
+  lastSyncedAt: number | null;
+  error: string | null;
+}
+
+type SyncListener = (state: SyncState) => void;
+
 let syncTimer: number | null = null;
 let inFlightPull: Promise<boolean> | null = null;
+let syncState: SyncState = {
+  status: "idle",
+  lastSyncedAt: null,
+  error: null,
+};
+const listeners = new Set<SyncListener>();
+
+function emitSyncState(patch: Partial<SyncState>): void {
+  const next: SyncState = { ...syncState, ...patch };
+  if (
+    next.status === syncState.status &&
+    next.lastSyncedAt === syncState.lastSyncedAt &&
+    next.error === syncState.error
+  ) {
+    return;
+  }
+  syncState = next;
+  listeners.forEach((listener) => listener(syncState));
+}
+
+export function getSyncState(): SyncState {
+  return syncState;
+}
+
+export function subscribeToSyncState(listener: SyncListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
 export function isServerSyncEnabled(): boolean {
   if (typeof window === "undefined" || typeof fetch === "undefined") return false;
@@ -19,7 +59,13 @@ export function isServerSyncEnabled(): boolean {
  */
 export async function pullFromServer(): Promise<boolean> {
   if (!isServerSyncEnabled()) return false;
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    emitSyncState({ status: "offline", error: null });
+    return false;
+  }
   if (inFlightPull) return inFlightPull;
+
+  emitSyncState({ status: "syncing", error: null });
 
   inFlightPull = (async () => {
     try {
@@ -28,11 +74,30 @@ export async function pullFromServer(): Promise<boolean> {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
-      if (!res.ok) return false;
+      if (!res.ok) {
+        emitSyncState({
+          status: "error",
+          error: `Sync failed (${res.status})`,
+        });
+        return false;
+      }
       const data = (await res.json()) as Partial<SeedDataBundle>;
       await applyRemoteSnapshot(data);
+      emitSyncState({
+        status: "synced",
+        lastSyncedAt: Date.now(),
+        error: null,
+      });
       return true;
-    } catch {
+    } catch (err) {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        emitSyncState({ status: "offline", error: null });
+      } else {
+        emitSyncState({
+          status: "error",
+          error: err instanceof Error ? err.message : "Network error",
+        });
+      }
       return false;
     } finally {
       inFlightPull = null;
@@ -56,6 +121,8 @@ export async function pushServerAction<T = { ok: boolean; id?: string; rosterId?
     return { ok: true } as T;
   }
 
+  emitSyncState({ status: "syncing", error: null });
+
   const res = await fetch("/api/actions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -70,6 +137,7 @@ export async function pushServerAction<T = { ok: boolean; id?: string; rosterId?
     } catch {
       // keep default message
     }
+    emitSyncState({ status: "error", error: message });
     throw new Error(message);
   }
 
@@ -86,7 +154,11 @@ export async function pushServerAction<T = { ok: boolean; id?: string; rosterId?
 export function startDbSync(): () => void {
   if (!isServerSyncEnabled()) return () => undefined;
 
-  void pullFromServer();
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    emitSyncState({ status: "offline", error: null });
+  } else {
+    void pullFromServer();
+  }
 
   const onFocus = () => {
     void pullFromServer();
@@ -99,10 +171,14 @@ export function startDbSync(): () => void {
   const onOnline = () => {
     void pullFromServer();
   };
+  const onOffline = () => {
+    emitSyncState({ status: "offline", error: null });
+  };
 
   window.addEventListener("focus", onFocus);
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("online", onOnline);
+  window.addEventListener("offline", onOffline);
 
   if (syncTimer !== null) {
     window.clearInterval(syncTimer);
@@ -117,6 +193,7 @@ export function startDbSync(): () => void {
     window.removeEventListener("focus", onFocus);
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("online", onOnline);
+    window.removeEventListener("offline", onOffline);
     if (syncTimer !== null) {
       window.clearInterval(syncTimer);
       syncTimer = null;
