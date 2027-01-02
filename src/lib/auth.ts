@@ -78,17 +78,22 @@ export function isAuthenticated(): boolean {
   return Boolean(s && s.id);
 }
 
-export async function signIn(email: string, password: string): Promise<PublicUser> {
-  const normalizedEmail = email.trim().toLowerCase();
-  if (!normalizedEmail || !password) {
-    throw new AuthError("Validation", "Email or password is incorrect");
+export async function signIn(loginId: string, password: string): Promise<PublicUser> {
+  const normalizedLoginId = loginId.trim();
+  if (!normalizedLoginId || !password) {
+    throw new AuthError("Validation", "ID or password is incorrect");
   }
 
-  // First check if user exists and is locked
+  // First check if user exists and is locked.
+  // Look up by email (case-insensitive) or by user id (exact match) so that
+  // counselors and admins can sign in with their counselor/admin ID.
   const usersList = await readCollection("users");
-  const target = usersList.find((u) => u.email.toLowerCase() === normalizedEmail);
+  const normalizedEmail = normalizedLoginId.toLowerCase();
+  const target = usersList.find(
+    (u) => u.email.toLowerCase() === normalizedEmail || u.id === normalizedLoginId
+  );
   if (!target) {
-    throw new AuthError("Validation", "Email or password is incorrect");
+    throw new AuthError("Validation", "ID or password is incorrect");
   }
 
   const now = Date.now();
@@ -110,7 +115,7 @@ export async function signIn(email: string, password: string): Promise<PublicUse
   const pubUser = await withTransaction(["users", "audit"], async (draft) => {
     const user = draft.users.find((u) => u.id === target.id);
     if (!user) {
-      throw new AuthError("Validation", "Email or password is incorrect");
+      throw new AuthError("Validation", "ID or password is incorrect");
     }
 
     const nowIso = new Date().toISOString();
@@ -158,7 +163,7 @@ export async function signIn(email: string, password: string): Promise<PublicUse
         "Too many failed attempts. Account locked for 5 minutes."
       );
     }
-    throw new AuthError("Validation", "Email or password is incorrect");
+    throw new AuthError("Validation", "ID or password is incorrect");
   }
 
   saveSession(pubUser);

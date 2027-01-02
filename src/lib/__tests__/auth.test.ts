@@ -68,7 +68,7 @@ describe("authentication, PBKDF2 hashing, and lockout", () => {
   it("locks account for 5 minutes after 5 failed sign-in attempts", async () => {
     for (let i = 0; i < 4; i++) {
       await expect(signIn(TEST_STUDENT_EMAIL, "wrong-pass")).rejects.toThrow(
-        "Email or password is incorrect"
+        "ID or password is incorrect"
       );
     }
 
@@ -97,7 +97,7 @@ describe("authentication, PBKDF2 hashing, and lockout", () => {
     signOut();
 
     await expect(signIn(TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD)).rejects.toThrow(
-      "Email or password is incorrect"
+      "ID or password is incorrect"
     );
     const updatedUser = await signIn(TEST_STUDENT_EMAIL, "NewStrongPass99!");
     expect(updatedUser.id).toBe(user.id);
