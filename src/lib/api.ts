@@ -1132,8 +1132,12 @@ export async function listNotifications(userId: string): Promise<NotificationIte
     byId.set(n.id, n);
   }
   for (const n of localNotifications) {
-    if (!byId.has(n.id)) {
+    const remote = byId.get(n.id);
+    if (!remote) {
       byId.set(n.id, n);
+    } else if (!remote.readAt && n.readAt) {
+      // Keep a local read receipt until the server stores it.
+      byId.set(n.id, { ...remote, readAt: n.readAt });
     }
   }
 

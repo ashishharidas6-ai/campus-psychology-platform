@@ -128,17 +128,20 @@ export async function getPlatformOverview(): Promise<PlatformOverview> {
     completedSessions: 0,
   };
   try {
-    const [users, bookings, pending, completed] = await Promise.all([
+    const [users, bookings, pending, completed, roles] = await Promise.all([
       neonQueryOne<{ total: string }>`SELECT count(*)::text AS total FROM users`,
       neonQueryOne<{ total: string }>`SELECT count(*)::text AS total FROM bookings`,
       neonQueryOne<{ total: string }>`SELECT count(*)::text AS total FROM bookings WHERE status = 'requested'`,
       neonQueryOne<{ total: string }>`SELECT count(*)::text AS total FROM bookings WHERE status = 'completed'`,
+      neonQuery<{ role: string; total: string }>`SELECT role, count(*)::text AS total FROM users GROUP BY role`,
     ]);
+    const countRole = (role: string) =>
+      Number(roles.find((r) => r.role === role)?.total ?? 0);
     return {
       totalUsers: Number(users?.total ?? 0),
       totalBookings: Number(bookings?.total ?? 0),
-      totalCounselors: 0, // derived below if users table available
-      totalStudents: 0,
+      totalCounselors: countRole("counselor"),
+      totalStudents: countRole("student"),
       pendingBookings: Number(pending?.total ?? 0),
       completedSessions: Number(completed?.total ?? 0),
     };

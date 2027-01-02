@@ -217,6 +217,69 @@ export async function withTransaction<K extends CollectionName, R>(
   throw new StoreConflictError();
 }
 
+type SyncRecord = Record<string, unknown>;
+
+function recordTimestamp(item: SyncRecord): number {
+  const raw = item.updatedAt ?? item.sentAt ?? item.at ?? item.createdAt;
+  if (typeof raw !== "string") return 0;
+  const value = Date.parse(raw);
+  return Number.isNaN(value) ? 0 : value;
+}
+
+/**
+ * Merge a server snapshot into local records instead of replacing them.
+ * The server may not have a record yet (for example, a change saved while the
+ * account or device was offline). Keeping the newer copy, and any local-only
+ * record, stops periodic sync from reverting fresh local changes such as a
+ * counselor opening a slot.
+ */
+function mergeRemoteCollection(
+  key: CollectionName,
+  local: unknown[],
+  remote: unknown[]
+): unknown[] {
+  if (remote.length === 0) return local;
+
+  const merged = new Map<string, SyncRecord>();
+  for (const item of remote) {
+    if (item && typeof item === "object" && typeof (item as SyncRecord).id === "string") {
+      merged.set((item as SyncRecord).id as string, item as SyncRecord);
+    }
+  }
+
+  for (const item of local) {
+    if (!item || typeof item !== "object" || typeof (item as SyncRecord).id !== "string") {
+      continue;
+    }
+    const localRecord = item as SyncRecord;
+    const id = localRecord.id as string;
+    const remoteRecord = merged.get(id);
+    if (!remoteRecord) {
+      merged.set(id, localRecord);
+      continue;
+    }
+
+    const localIsNewer = recordTimestamp(localRecord) > recordTimestamp(remoteRecord);
+    const chosen: SyncRecord = { ...(localIsNewer ? localRecord : remoteRecord) };
+
+    if (key === "users") {
+      // Server snapshots remove password hashes; keep the local credentials.
+      if (!chosen.passwordHash && typeof localRecord.passwordHash === "string" && localRecord.passwordHash) {
+        chosen.passwordHash = localRecord.passwordHash;
+        chosen.salt = localRecord.salt;
+      }
+    }
+    if (key === "notifications") {
+      // Keep a read receipt that the server has not stored yet.
+      chosen.readAt = remoteRecord.readAt ?? localRecord.readAt ?? null;
+    }
+
+    merged.set(id, chosen);
+  }
+
+  return Array.from(merged.values());
+}
+
 export async function applyRemoteSnapshot(
   snapshot: Partial<SeedDataBundle>
 ): Promise<CollectionName[]> {
@@ -226,8 +289,18 @@ export async function applyRemoteSnapshot(
   for (const key of keys) {
     const incoming = snapshot[key];
     if (!Array.isArray(incoming)) continue;
-    const json = JSON.stringify(incoming);
     const existing = getStorageItem(`${PREFIX}${key}`);
+    let local: unknown[] = [];
+    if (existing) {
+      try {
+        const parsed = JSON.parse(existing);
+        if (Array.isArray(parsed)) local = parsed;
+      } catch {
+        local = [];
+      }
+    }
+    const merged = mergeRemoteCollection(key, local, incoming);
+    const json = JSON.stringify(merged);
     if (json !== existing) {
       setStorageItem(`${PREFIX}${key}`, json);
       changed.push(key);
