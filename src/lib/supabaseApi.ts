@@ -2030,7 +2030,8 @@ export async function inviteCounselor(
   adminId: string,
   name: string,
   email: string,
-  initialPassword: string
+  initialPassword: string,
+  phone?: string
 ): Promise<PublicUser> {
   if (!name.trim() || !email.trim()) {
     throw new ApiError("Validation", "Name and email are required.");
@@ -2041,6 +2042,7 @@ export async function inviteCounselor(
 
   const salt = generateSalt();
   const passwordHash = await hashPassword(initialPassword, salt);
+  const cleanPhone = phone?.trim() || "";
 
   const { data: users } = await supabase
     .from("users")
@@ -2097,7 +2099,7 @@ export async function inviteCounselor(
     id: makeId("roster"),
     counselor_id: createdUser.id,
     name: createdUser.name,
-    phone: "+91 (555) 0100",
+    phone: cleanPhone,
     on_duty: false,
     created_at: nowIso,
     updated_at: nowIso,
@@ -2117,7 +2119,7 @@ export async function inviteCounselor(
     id: makeId("roster"),
     counselorId: createdUser.id,
     name: createdUser.name,
-    phone: "+91 (555) 0100",
+    phone: cleanPhone,
     onDuty: false,
     createdAt: nowIso,
     updatedAt: nowIso,
