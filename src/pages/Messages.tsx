@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +38,7 @@ export default function Messages() {
   const [mobileShowChat, setMobileShowChat] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [searchParams] = useSearchParams();
 
   const loadConversations = useCallback(async () => {
     if (!user.id) return;
@@ -101,6 +103,14 @@ export default function Messages() {
       unsubRealtime();
     };
   }, [loadConversations]);
+
+  // Pre-select a conversation from the ?conversationId= query param
+  useEffect(() => {
+    const convId = searchParams.get("conversationId");
+    if (convId && conversations.some((c) => c.id === convId)) {
+      setActiveConvId(convId);
+    }
+  }, [conversations, searchParams, setActiveConvId]);
 
   useEffect(() => {
     loadAllMessages();
