@@ -10,6 +10,28 @@ import {
 } from "@/lib/supabaseApi";
 import type { MessageItem } from "@/data/sampleData";
 
+// Normalize incoming realtime payloads into the app's MessageItem shape.
+// postgres_changes rows use snake_case columns, while broadcast payloads are
+// already camelCase MessageItem objects.
+function mapIncomingMessage(raw: unknown): MessageItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.conversationId === "string" && typeof r.senderId === "string") {
+    return raw as MessageItem;
+  }
+  if (typeof r.conversation_id === "string" && typeof r.sender_id === "string") {
+    return {
+      id: String(r.id ?? ""),
+      conversationId: r.conversation_id,
+      senderId: r.sender_id,
+      senderName: String(r.sender_name ?? ""),
+      body: String(r.body ?? ""),
+      sentAt: String(r.sent_at ?? new Date().toISOString()),
+    };
+  }
+  return null;
+}
+
 interface UseRealtimeConversationProps {
   conversationId: string;
   userId: string;
@@ -132,14 +154,16 @@ export function useRealtimeConversation({
           filter: `conversation_id=eq.${conversationId}`,
         },
         (payload) => {
-          if (payload.new) {
-            callbacksRef.current.onNewMessage(payload.new as MessageItem);
+          const mapped = mapIncomingMessage(payload.new);
+          if (mapped) {
+            callbacksRef.current.onNewMessage(mapped);
           }
         }
       )
       .on("broadcast", { event: "new_message" }, ({ payload }) => {
-        if (payload && typeof payload === "object" && "id" in payload) {
-          callbacksRef.current.onNewMessage(payload as MessageItem);
+        const mapped = mapIncomingMessage(payload);
+        if (mapped) {
+          callbacksRef.current.onNewMessage(mapped);
         }
       })
       .on("broadcast", { event: "typing" }, ({ payload }) => {

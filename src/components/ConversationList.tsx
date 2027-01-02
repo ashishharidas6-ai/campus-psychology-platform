@@ -79,7 +79,7 @@ export function ConversationList({
 
   // Helper to determine button classes based on theme
   const getButtonClasses = (isSelected: boolean, canSend: boolean) => {
-    const base = "w-full text-left px-4 py-4 flex items-center gap-3 transition-colors";
+    const base = "relative w-full text-left px-4 py-4 flex items-center gap-3 transition-colors";
     const selected = isSelected
       ? "bg-teal-50 border-l-4 border-l-teal-700"
       : "hover:bg-slate-50";

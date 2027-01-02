@@ -38,6 +38,7 @@ export default function Messages() {
   const [mobileShowChat, setMobileShowChat] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const markedReadIdsRef = useRef<Set<string>>(new Set());
   const [searchParams] = useSearchParams();
 
   const loadConversations = useCallback(async () => {
@@ -45,12 +46,10 @@ export default function Messages() {
     try {
       const list = await listConversations(user.id);
       setConversations(list);
-      if (
-        !activeConvId ||
-        !list.some((c) => c.id === activeConvId)
-      ) {
-        setActiveConvId(list[0]?.id ?? null);
-      }
+      setActiveConvId((current) => {
+        if (current && list.some((c) => c.id === current)) return current;
+        return list[0]?.id ?? null;
+      });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load conversations");
     } finally {
@@ -134,7 +133,10 @@ export default function Messages() {
         return [...prev, incoming];
       });
       if (incoming.senderId !== user.id) {
-        void markRead(user.id, activeConvId!);
+        markedReadIdsRef.current.add(incoming.id);
+        if (activeConvId) {
+          void markRead(user.id, activeConvId);
+        }
         void broadcastRead(incoming.id);
       }
     },
@@ -144,11 +146,23 @@ export default function Messages() {
   useEffect(() => {
     if (!activeConvId || !user.id || msgList.length === 0) return;
 
+    const conv = conversations.find((c) => c.id === activeConvId);
+    const participant = conv?.participants.find((p) => p.userId === user.id);
+    const lastReadMs = participant?.lastReadAt
+      ? new Date(participant.lastReadAt).getTime()
+      : 0;
+
     const unreadFromPartner = msgList.filter(
-      (m) => m.senderId !== user.id
+      (m) =>
+        m.senderId !== user.id &&
+        new Date(m.sentAt).getTime() > lastReadMs &&
+        !markedReadIdsRef.current.has(m.id)
     );
 
     if (unreadFromPartner.length > 0) {
+      for (const msg of unreadFromPartner) {
+        markedReadIdsRef.current.add(msg.id);
+      }
       const markAndBroadcast = async () => {
         for (const msg of unreadFromPartner) {
           await markMessageRead(msg.id, user.id).catch(() => {});
@@ -157,7 +171,7 @@ export default function Messages() {
       };
       void markAndBroadcast();
     }
-  }, [activeConvId, user.id, msgList, broadcastRead]);
+  }, [activeConvId, conversations, user.id, msgList, broadcastRead]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
