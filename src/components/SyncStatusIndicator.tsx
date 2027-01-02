@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Cloud, RefreshCw, WifiOff } from "lucide-react";
+import { toast } from "sonner";
 import {
   Tooltip,
   TooltipContent,
@@ -28,11 +29,23 @@ function formatRelativeTime(timestamp: number | null, now: number): string {
 export function SyncStatusIndicator({ className }: { className?: string }) {
   const [state, setState] = useState<SyncState>(() => getSyncState());
   const [now, setNow] = useState(() => Date.now());
+  const wasOfflineRef = useRef(state.status === "offline");
 
   useEffect(() => {
     setState(getSyncState());
     return subscribeToSyncState(setState);
   }, []);
+
+  useEffect(() => {
+    if (state.status === "offline") {
+      wasOfflineRef.current = true;
+    } else if (state.status === "synced" && wasOfflineRef.current) {
+      wasOfflineRef.current = false;
+      toast.success("Back online — database synced", {
+        description: "Your view is up to date with the latest records.",
+      });
+    }
+  }, [state.status]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 15000);
