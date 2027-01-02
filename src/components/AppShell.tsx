@@ -18,6 +18,7 @@ import { EmergencyFAB } from "./EmergencyFAB";
 import { EmergencyHeader } from "./EmergencyHeader";
 import { DemoBanner } from "./DemoBanner";
 import { NotificationBell } from "./NotificationBell";
+import { ActiveSessionsIndicator } from "./ActiveSessionsIndicator";
 import { RealtimeNotificationToast } from "./RealtimeNotificationToast";
 import { OfflineIndicator } from "./OfflineIndicator";
 import { SyncStatusIndicator } from "./SyncStatusIndicator";
@@ -203,6 +204,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2">
               <SyncStatusIndicator />
               <NotificationBell />
+              <ActiveSessionsIndicator />
               <div className="hidden md:block">
                 {user.role === "student" && <EmergencyHeader />}
               </div>

@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { sendOtpEmail } from "@/lib/email";
 import { findUserByIdOrEmail, upsertStudentProfile } from "@/lib/supabaseApi";
 import { isServerSyncEnabled, pullFromServer } from "@/lib/dbSync";
+import { registerSession, unregisterSession } from "@/lib/session";
 
 export type { PublicUser, User, UserRole };
 
@@ -95,6 +96,7 @@ export async function signIn(loginId: string, password: string): Promise<PublicU
     if (res.ok) {
       const pubUser = (await res.json()) as PublicUser;
       saveSession(pubUser);
+      void registerSession(pubUser.id);
       void pullFromServer();
       return pubUser;
     }
@@ -195,6 +197,7 @@ export async function signIn(loginId: string, password: string): Promise<PublicU
   }
 
   saveSession(pubUser);
+  void registerSession(pubUser.id);
   return pubUser;
 }
 
@@ -255,6 +258,7 @@ export async function changePassword(userId: string, newPassword: string): Promi
 }
 
 export function signOut(): void {
+  void unregisterSession();
   saveSession(null);
   if (typeof window !== "undefined" && window.sessionStorage) {
     window.sessionStorage.removeItem(PENDING_GOOGLE_KEY);
