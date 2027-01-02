@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { User, MessageCircle, Phone, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/EmptyState";
 import {
   createConversation,
@@ -19,7 +19,6 @@ import { toast } from "sonner";
 export default function CounselorDirectory() {
   const user = getCurrentUser();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
   const [counselors, setCounselors] = useState<PublicUser[]>([]);
   const [rosterMap, setRosterMap] = useState<Map<string, RosterEntry>>(new Map());
   const [openSlotCounts, setOpenSlotCounts] = useState<Map<string, number>>(new Map());
