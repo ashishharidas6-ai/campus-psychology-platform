@@ -1308,6 +1308,56 @@ export async function listConversations(userId: string): Promise<ConversationVie
   });
 }
 
+// ============================================================================
+// Conversation creation (direct messaging without a booking)
+// ============================================================================
+
+export async function createConversation(
+  studentId: string,
+  counselorId: string,
+  studentName: string,
+  counselorName: string
+): Promise<Conversation> {
+  const users = await readCollection("users");
+  requireRole(users, studentId, ["student"]);
+
+  const counselor = users.find((u) => u.id === counselorId && u.role === "counselor");
+  if (!counselor) {
+    throw new ApiError("NotFound", "Counselor not found.");
+  }
+
+  const nowIso = new Date().toISOString();
+
+  const created = await withTransaction(["users", "conversations"], (draft) => {
+    // Check if a conversation already exists between these two participants
+    const existingConv = draft.conversations.find(
+      (c) =>
+        c.studentId === studentId && c.counselorId === counselorId
+    );
+    if (existingConv) {
+      return existingConv;
+    }
+
+    const conv: Conversation = {
+      id: makeId("conv"),
+      studentId,
+      studentName,
+      counselorId,
+      counselorName: counselor.name,
+      participants: [
+        { userId: studentId, lastReadAt: null },
+        { userId: counselorId, lastReadAt: null },
+      ],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    draft.conversations.push(conv);
+    return conv;
+  });
+
+  return created as Conversation;
+}
+
 export async function getMessages(userId: string, conversationId: string): Promise<MessageItem[]> {
   const users = await readCollection("users");
   requireUser(users, userId);

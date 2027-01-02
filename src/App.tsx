@@ -12,6 +12,7 @@ import Register from "@/pages/Register";
 import EmergencyHelp from "@/pages/EmergencyHelp";
 import StudentDashboard from "@/pages/StudentDashboard";
 import BookSlot from "@/pages/BookSlot";
+import CounselorDirectory from "@/pages/CounselorDirectory";
 import Messages from "@/pages/Messages";
 import Resources from "@/pages/Resources";
 import ResourceDetail from "@/pages/ResourceDetail";
@@ -70,6 +71,14 @@ export function App() {
           element={
             <RequireRole roles={["student"]}>
               <BookSlot />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/student/counselors"
+          element={
+            <RequireRole roles={["student"]}>
+              <CounselorDirectory />
             </RequireRole>
           }
         />

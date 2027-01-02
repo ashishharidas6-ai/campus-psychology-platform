@@ -38,6 +38,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/student/dashboard", icon: LayoutDashboard, roles: ["student"] },
   { label: "Book Slot", href: "/student/book", icon: Calendar, roles: ["student"] },
+  { label: "Counselors", href: "/student/counselors", icon: User, roles: ["student"] },
   { label: "Messages", href: "/student/messages", icon: MessageCircle, roles: ["student"] },
   { label: "Resources", href: "/student/resources", icon: BookOpen, roles: ["student"] },
 
