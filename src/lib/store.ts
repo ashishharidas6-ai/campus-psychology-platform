@@ -6,6 +6,7 @@ export type CollectionName = keyof SeedDataBundle;
 const PREFIX = "campus_care_v2_";
 const SCHEMA_VERSION_KEY = `${PREFIX}schema_version`;
 const TX_VERSION_KEY = `${PREFIX}tx_version`;
+const DELETED_KEY = `${PREFIX}deleted_records`;
 const CURRENT_SCHEMA_VERSION = 3;
 const MAX_JSON_BYTES = 4 * 1024 * 1024; // 4 MB
 
@@ -130,6 +131,7 @@ async function runMigrationsIfNeeded(): Promise<void> {
   for (const key of keys) {
     setStorageItem(`${PREFIX}${key}`, JSON.stringify(seed[key]));
   }
+  removeStorageItem(DELETED_KEY);
   setStorageItem(SCHEMA_VERSION_KEY, String(CURRENT_SCHEMA_VERSION));
   setStorageItem(TX_VERSION_KEY, "1");
 
@@ -205,10 +207,49 @@ export async function withTransaction<K extends CollectionName, R>(
       throw new StoreQuotaError();
     }
 
+    // Track locally deleted records so a later server pull does not bring them back.
+    const deletedMap = getDeletedMap();
+    let deletedChanged = false;
+    const nowIso = new Date().toISOString();
+    for (const name of names) {
+      const originalValue = originalRaw[name];
+      if (!originalValue) continue;
+      let originalItems: unknown[] = [];
+      try {
+        const parsed = JSON.parse(originalValue);
+        if (Array.isArray(parsed)) originalItems = parsed;
+      } catch {
+        continue;
+      }
+      const currentIds = new Set<string>();
+      for (const item of draft[name] as unknown as unknown[]) {
+        if (item && typeof item === "object" && typeof (item as { id?: unknown }).id === "string") {
+          currentIds.add((item as { id: string }).id);
+        }
+      }
+      for (const item of originalItems) {
+        if (!item || typeof item !== "object" || typeof (item as { id?: unknown }).id !== "string") {
+          continue;
+        }
+        const id = (item as { id: string }).id;
+        if (!currentIds.has(id)) {
+          deletedMap[`${name}:${id}`] = nowIso;
+          deletedChanged = true;
+        }
+      }
+      for (const id of currentIds) {
+        if (deletedMap[`${name}:${id}`]) {
+          delete deletedMap[`${name}:${id}`];
+          deletedChanged = true;
+        }
+      }
+    }
+
     // Commit only changed collections
     for (const name of changedCollections) {
       setStorageItem(`${PREFIX}${name}`, serialized[name]);
     }
+    if (deletedChanged) setDeletedMap(deletedMap);
     setStorageItem(TX_VERSION_KEY, String(startVersion + 1));
     broadcastUpdate(changedCollections);
     return result;
@@ -218,6 +259,25 @@ export async function withTransaction<K extends CollectionName, R>(
 }
 
 type SyncRecord = Record<string, unknown>;
+
+function getDeletedMap(): Record<string, string> {
+  const raw = getStorageItem(DELETED_KEY);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function setDeletedMap(map: Record<string, string>): void {
+  if (Object.keys(map).length === 0) {
+    removeStorageItem(DELETED_KEY);
+  } else {
+    setStorageItem(DELETED_KEY, JSON.stringify(map));
+  }
+}
 
 function recordTimestamp(item: SyncRecord): number {
   const raw = item.updatedAt ?? item.sentAt ?? item.at ?? item.createdAt;
@@ -236,15 +296,40 @@ function recordTimestamp(item: SyncRecord): number {
 function mergeRemoteCollection(
   key: CollectionName,
   local: unknown[],
-  remote: unknown[]
+  remote: unknown[],
+  deletedMap: Record<string, string>
 ): unknown[] {
+  const prefix = `${key}:`;
+  const remoteItems = new Map<string, SyncRecord>();
+  for (const item of remote) {
+    if (item && typeof item === "object" && typeof (item as SyncRecord).id === "string") {
+      remoteItems.set((item as SyncRecord).id as string, item as SyncRecord);
+    }
+  }
+
+  // Clear tombstones that the server has already applied (id gone from server).
+  for (const tombstoneKey of Object.keys(deletedMap)) {
+    if (tombstoneKey.startsWith(prefix)) {
+      const id = tombstoneKey.slice(prefix.length);
+      if (!remoteItems.has(id)) delete deletedMap[tombstoneKey];
+    }
+  }
+
   if (remote.length === 0) return local;
 
   const merged = new Map<string, SyncRecord>();
-  for (const item of remote) {
-    if (item && typeof item === "object" && typeof (item as SyncRecord).id === "string") {
-      merged.set((item as SyncRecord).id as string, item as SyncRecord);
+  for (const [id, remoteRecord] of remoteItems) {
+    const tombstone = deletedMap[`${prefix}${id}`];
+    if (tombstone) {
+      const tombstoneMs = Date.parse(tombstone) || 0;
+      if (recordTimestamp(remoteRecord) <= tombstoneMs) {
+        // Deleted locally and the server copy is not newer: keep it deleted.
+        continue;
+      }
+      // The server has a newer change than the delete: accept it.
+      delete deletedMap[`${prefix}${id}`];
     }
+    merged.set(id, remoteRecord);
   }
 
   for (const item of local) {
@@ -253,6 +338,7 @@ function mergeRemoteCollection(
     }
     const localRecord = item as SyncRecord;
     const id = localRecord.id as string;
+    if (deletedMap[`${prefix}${id}`]) continue;
     const remoteRecord = merged.get(id);
     if (!remoteRecord) {
       merged.set(id, localRecord);
@@ -286,6 +372,8 @@ export async function applyRemoteSnapshot(
   await ensureStoreReady();
   const changed: CollectionName[] = [];
   const keys = Object.keys(snapshot) as CollectionName[];
+  const deletedMap = getDeletedMap();
+  const deletedBefore = JSON.stringify(deletedMap);
   for (const key of keys) {
     const incoming = snapshot[key];
     if (!Array.isArray(incoming)) continue;
@@ -299,13 +387,14 @@ export async function applyRemoteSnapshot(
         local = [];
       }
     }
-    const merged = mergeRemoteCollection(key, local, incoming);
+    const merged = mergeRemoteCollection(key, local, incoming, deletedMap);
     const json = JSON.stringify(merged);
     if (json !== existing) {
       setStorageItem(`${PREFIX}${key}`, json);
       changed.push(key);
     }
   }
+  if (JSON.stringify(deletedMap) !== deletedBefore) setDeletedMap(deletedMap);
   if (changed.length > 0) {
     setStorageItem(TX_VERSION_KEY, String(getTxVersion() + 1));
     broadcastUpdate(changed);
@@ -332,6 +421,7 @@ export async function resetDemoStore(): Promise<void> {
   }
   removeStorageItem(SCHEMA_VERSION_KEY);
   removeStorageItem(TX_VERSION_KEY);
+  removeStorageItem(DELETED_KEY);
   await clearAllPdfFiles();
   await ensureStoreReady();
   broadcastUpdate(keys);

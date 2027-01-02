@@ -42,7 +42,29 @@ export default function ResourceDetail() {
   }
 
   const handleDownload = () => {
-    toast.success(`Preparing ${resource.title} summary`);
+    const fileName = `${resource.title.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "wellness-guide"}.md`;
+    const content = [
+      `# ${resource.title}`,
+      "",
+      `Category: ${resource.category}`,
+      `Last reviewed: ${resource.lastReviewedAt}`,
+      "",
+      "## Summary",
+      resource.summary,
+      "",
+      "## Guide",
+      resource.body,
+    ].join("\n");
+    const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    toast.success(`Downloaded ${resource.title}`);
   };
 
   return (

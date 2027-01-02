@@ -147,6 +147,12 @@ export function usePWA(): PWAState {
       return;
     }
 
+    const vapidKey = getVAPIDKey();
+    if (!vapidKey) {
+      toast.error("Push notifications are not configured. Set VITE_VAPID_PUBLIC_KEY.");
+      return;
+    }
+
     try {
       const permission = await Notification.requestPermission();
       setPushPermission(permission);
@@ -159,7 +165,7 @@ export function usePWA(): PWAState {
       const registration = await navigator.serviceWorker.ready;
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: getVAPIDKey(),
+        applicationServerKey: vapidKey,
       });
 
       setPushSubscription(subscription);
@@ -200,15 +206,23 @@ export function usePWA(): PWAState {
   };
 }
 
-function getVAPIDKey(): Uint8Array {
-  // VAPID public key - base64 URL encoded
-  // In production, this should come from your push notification service
-  const vapidPublicKey = "BGn3xJ8K2mP5qR7vW9nZ1sA4cD6fG8hJ2kL4mN6oP8qR0tU2vW4xY6zA1bC3dE5fG7hI9jK";
-  const base64 = vapidPublicKey.replace(/_/g, "/").replace(/-/g, "+");
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
+function getVAPIDKey(): Uint8Array | null {
+  const env = import.meta.env as Record<string, string | undefined>;
+  const vapidPublicKey = (env.VITE_VAPID_PUBLIC_KEY ?? "").trim();
+  if (!vapidPublicKey) return null;
+
+  const base64 = vapidPublicKey
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .padEnd(Math.ceil(vapidPublicKey.length / 4) * 4, "=");
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
   }
-  return bytes;
 }

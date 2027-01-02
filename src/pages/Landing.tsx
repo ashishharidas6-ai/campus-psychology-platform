@@ -10,11 +10,13 @@ import { EmergencyHeader } from "@/components/EmergencyHeader";
 import { signIn, signInWithGoogle } from "@/lib/auth";
 import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { usePWA } from "@/hooks/usePWA";
 import { PWAInstallPrompt } from "@/components/PWAInstallPrompt";
 
 export default function Landing() {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
+  const { installPWA } = usePWA();
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [selectedPortal, setSelectedPortal] = useState<"student" | "counselor" | "admin" | null>(null);
   const [email, setEmail] = useState("");
@@ -92,6 +94,7 @@ export default function Landing() {
             <Button
               variant="ghost"
               size="icon"
+              onClick={() => void installPWA()}
               className="text-[#1B2F3A] hover:bg-[#EEF5F4] rounded-lg"
               aria-label="Install App"
               title="Install App"
